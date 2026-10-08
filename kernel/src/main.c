@@ -1,44 +1,43 @@
 #include <stdint.h>
+#include <stddef.h>
+#include <stdbool.h>
 #include <boot/limine.h>
+#include <arch/x86_64/io.h>
+#include <drivers/serial.h>
+#include <gui/fb.h>
+#include <gui/console.h>
+#include <lib/kprintf.h>
 
 __attribute__((used, section(".limine_requests")))
-static volatile uint64_t base_revision[] = LIMINE_BASE_REVISION(6);
+static volatile uint64_t limine_base_revision[] = LIMINE_BASE_REVISION(6);
 
 __attribute__((used, section(".limine_requests")))
-static volatile struct limine_framebuffer_request fb_request = {
+static volatile struct limine_framebuffer_request framebuffer_request = {
     .id = LIMINE_FRAMEBUFFER_REQUEST_ID,
     .revision = 0
 };
 
 __attribute__((used, section(".limine_requests_start")))
-static volatile uint64_t requests_start[] = LIMINE_REQUESTS_START_MARKER;
+static volatile uint64_t limine_requests_start_marker[] = LIMINE_REQUESTS_START_MARKER;
 
 __attribute__((used, section(".limine_requests_end")))
-static volatile uint64_t requests_end[] = LIMINE_REQUESTS_END_MARKER;
-
-static void halt(void) {
-    for (;;)
-        asm volatile ("cli; hlt");
-}
+static volatile uint64_t limine_requests_end_marker[] = LIMINE_REQUESTS_END_MARKER;
 
 void kmain(void) {
-    if (!LIMINE_BASE_REVISION_SUPPORTED(base_revision))
-        halt();
-    if (!fb_request.response || fb_request.response->framebuffer_count < 1)
-        halt();
+    if (LIMINE_BASE_REVISION_SUPPORTED(limine_base_revision) == false)
+        halt_forever();
+    if (framebuffer_request.response == NULL
+     || framebuffer_request.response->framebuffer_count < 1)
+        halt_forever();
+    struct limine_framebuffer *lfb = framebuffer_request.response->framebuffers[0];
+    if (lfb->memory_model != LIMINE_FRAMEBUFFER_RGB || lfb->bpp != 32)
+        halt_forever();
 
-    struct limine_framebuffer *fb = fb_request.response->framebuffers[0];
-    volatile uint32_t *px = fb->address;
-    uint64_t pitch = fb->pitch / 4;
-
-    for (uint64_t y = 0; y < fb->height; y++)
-        for (uint64_t x = 0; x < fb->width; x++)
-            px[y * pitch + x] = 0x001E3A5F;
-
-    uint64_t bx = (fb->width - 200) / 2, by = (fb->height - 100) / 2;
-    for (uint64_t y = by; y < by + 100; y++)
-        for (uint64_t x = bx; x < bx + 200; x++)
-            px[y * pitch + x] = 0x00FFFFFF;
-
-    halt();
+    serial_init();
+    fb_init(lfb);
+    console_init(fb_rgb(230, 230, 230), fb_rgb(0x1E, 0x3A, 0x5F));
+    kprintf("Welcome to x86_64-os\n");
+    kprintf("framebuffer %lux%lu, pitch %lu\n", fb.width, fb.height, fb.pitch);
+    for (;;)
+        hlt();
 }
