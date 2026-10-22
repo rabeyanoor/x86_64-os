@@ -7,6 +7,9 @@
 #include <gui/fb.h>
 #include <gui/console.h>
 #include <lib/kprintf.h>
+#include <arch/x86_64/gdt.h>
+#include <arch/x86_64/idt.h>
+#include <arch/x86_64/pic.h>
 
 __attribute__((used, section(".limine_requests")))
 static volatile uint64_t limine_base_revision[] = LIMINE_BASE_REVISION(6);
@@ -38,6 +41,14 @@ void kmain(void) {
     console_init(fb_rgb(230, 230, 230), fb_rgb(0x1E, 0x3A, 0x5F));
     kprintf("Welcome to x86_64-os\n");
     kprintf("framebuffer %lux%lu, pitch %lu\n", fb.width, fb.height, fb.pitch);
+
+    gdt_init();
+    kprintf("gdt: loaded, tss ready\n");
+    idt_init();
+    kprintf("idt: 256 vectors\n");
+    pic_init();
+    sti();
+    kprintf("interrupts: on, PIC at vectors 32-47\n");
     for (;;)
         hlt();
 }
