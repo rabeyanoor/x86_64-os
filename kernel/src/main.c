@@ -15,6 +15,9 @@
 #include <mm/pmm.h>
 #include <mm/vmm.h>
 #include <mm/heap.h>
+#include <drivers/ps2.h>
+#include <drivers/input.h>
+#include <gui/cursor.h>
 
 __attribute__((used, section(".limine_requests")))
 static volatile uint64_t limine_base_revision[] = LIMINE_BASE_REVISION(6);
@@ -88,14 +91,37 @@ void kmain(void) {
     pit_init();
     kprintf("timer: PIT at %d Hz\n", PIT_HZ);
 
+    keyboard_init();
+    mouse_init();
+    cursor_init(fb.width / 2, fb.height / 2);
+    kprintf("input: PS/2 keyboard and mouse ready\n");
+
+    kprintf("\nType something. Press F1 to test the crash screen.\n> ");
     uint64_t last = 0;
     char buf[32];
     for (;;) {
-        uint64_t s = uptime_ms() / 1000;
-        if (s != last) {
-            last = s;
-            ksnprintf(buf, sizeof buf, "uptime %lu s", s);
+        if (uptime_ms() / 1000 != last) {
+            last = uptime_ms() / 1000;
+            ksnprintf(buf, sizeof buf, "uptime %lu s", last);
             draw_status(buf, 0);
+        }
+        struct input_event ev;
+        while (input_pop(&ev)) {
+            if (ev.type == INPUT_MOUSE) {
+                cursor_move(ev.dx, ev.dy);
+            } else if (ev.pressed) {
+                if (ev.key == KEY_F1) {
+                    kprintf("\nWriting to an unmapped address...\n");
+                    *(volatile uint64_t *)0x0000700000000000ULL = 1;
+                }
+                if (ev.key < 0x80) {
+                    cursor_hide();
+                    kprintf("%c", (char)ev.key);
+                    if (ev.key == '\n')
+                        kprintf("> ");
+                    cursor_show();
+                }
+            }
         }
         hlt();
     }
