@@ -1,0 +1,29 @@
+#pragma once
+
+#include <stdint.h>
+
+enum thread_state { THREAD_READY, THREAD_RUNNING, THREAD_SLEEPING, THREAD_BLOCKED, THREAD_DEAD };
+
+struct thread {
+    uint64_t rsp;
+    uint64_t id;
+    enum thread_state state;
+    char name[32];
+    void *stack;
+    uint64_t stack_top;
+    uint64_t wake_tick;
+    struct thread *next;
+    struct thread *wait_next;
+};
+
+typedef void (*thread_fn)(void *arg);
+
+void sched_init(void);
+struct thread *thread_create(const char *name, thread_fn fn, void *arg);
+__attribute__((noreturn)) void thread_exit(void);
+struct thread *thread_current(void);
+void schedule(void);
+void yield(void);
+void sleep(uint64_t ms);
+void thread_block(void);
+void thread_unblock(struct thread *t);
