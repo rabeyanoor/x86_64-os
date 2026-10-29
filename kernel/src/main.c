@@ -18,6 +18,8 @@
 #include <drivers/ps2.h>
 #include <drivers/input.h>
 #include <gui/cursor.h>
+#include <proc/sched.h>
+#include <proc/sync.h>
 
 __attribute__((used, section(".limine_requests")))
 static volatile uint64_t limine_base_revision[] = LIMINE_BASE_REVISION(6);
@@ -54,6 +56,32 @@ static void draw_status(const char *text, uint64_t row) {
     for (uint64_t i = 0; i < len; i++)
         console_draw_char(x + i * FONT_W, row * FONT_H, text[i],
                           fb_rgb(255, 220, 120), fb_rgb(0x1E, 0x3A, 0x5F));
+}
+
+static mutex_t counter_lock;
+static uint64_t shared_counter;
+
+static void worker(void *arg) {
+    uint64_t n = (uint64_t)arg;
+    char buf[48];
+    for (uint64_t i = 0; ; i++) {
+        mutex_lock(&counter_lock);
+        shared_counter++;
+        mutex_unlock(&counter_lock);
+        ksnprintf(buf, sizeof buf, "thread %lu: %6lu", n, i);
+        draw_status(buf, 1 + n);
+        sleep(n == 1 ? 100 : 250);
+    }
+}
+
+static void clock_thread(void *arg) {
+    (void)arg;
+    char buf[32];
+    for (;;) {
+        ksnprintf(buf, sizeof buf, "uptime %lu s", uptime_ms() / 1000);
+        draw_status(buf, 0);
+        sleep(1000);
+    }
 }
 
 void kmain(void) {
@@ -96,15 +124,13 @@ void kmain(void) {
     cursor_init(fb.width / 2, fb.height / 2);
     kprintf("input: PS/2 keyboard and mouse ready\n");
 
+    sched_init();
+    thread_create("clock", clock_thread, 0);
+    thread_create("worker1", worker, (void *)1);
+    thread_create("worker2", worker, (void *)2);
+
     kprintf("\nType something. Press F1 to test the crash screen.\n> ");
-    uint64_t last = 0;
-    char buf[32];
     for (;;) {
-        if (uptime_ms() / 1000 != last) {
-            last = uptime_ms() / 1000;
-            ksnprintf(buf, sizeof buf, "uptime %lu s", last);
-            draw_status(buf, 0);
-        }
         struct input_event ev;
         while (input_pop(&ev)) {
             if (ev.type == INPUT_MOUSE) {
@@ -123,6 +149,7 @@ void kmain(void) {
                 }
             }
         }
+        yield();
         hlt();
     }
 }
