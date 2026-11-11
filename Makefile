@@ -26,7 +26,7 @@ QEMUFLAGS := -M q35 -m 1G -serial stdio -no-reboot \
              -netdev user,id=net0 -device virtio-net-pci,netdev=net0,romfile=
 
 KSRCS := $(shell find boot kernel gui -name '*.c' -o -name '*.asm')
-KOBJS := $(patsubst %,build/obj/%.o,$(KSRCS))
+KOBJS := $(patsubst %,build/obj/%.o,$(KSRCS)) build/obj/gen/font.c.o build/obj/gen/icons.c.o
 
 UCFLAGS := -O2 -std=gnu11 -Wall -Wextra -ffreestanding -fstack-protector-strong -mstack-protector-guard=global \
            -fno-pic -fcf-protection=none -fno-tree-loop-distribute-patterns \
@@ -34,7 +34,7 @@ UCFLAGS := -O2 -std=gnu11 -Wall -Wextra -ffreestanding -fstack-protector-strong 
 ULDFLAGS := -nostdlib -static -no-pie -Wl,--gc-sections -Wl,--build-id=none \
             -Wl,-z,noexecstack -T user/linker.ld
 ULIBSRCS := $(wildcard user/libc/*.c) $(wildcard user/gui/*.c)
-ULIB := build/user/crt0.o $(patsubst user/%.c,build/user/%.o,$(ULIBSRCS))
+ULIB := build/user/crt0.o $(patsubst user/%.c,build/user/%.o,$(ULIBSRCS)) build/user/gen/font.o
 UPROGS := $(patsubst user/apps/%.c,build/initrd/bin/%,$(wildcard user/apps/*.c)) build/initrd/bin/shell
 UFILES := $(patsubst user/rootfs/%,build/initrd/%,$(shell find user/rootfs -type f))
 INITRD := build/initrd.tar
@@ -58,6 +58,22 @@ build/obj/%.c.o: %.c Makefile
 build/obj/%.asm.o: %.asm
 	@mkdir -p $(dir $@)
 	$(NASM) $(NASMFLAGS) $< -o $@
+
+build/gen/font.c: assets/fonts/minios-8x16.txt scripts/mkfont.py
+	@mkdir -p $(dir $@)
+	python3 scripts/mkfont.py $< $@
+
+build/gen/icons.c: $(wildcard assets/icons/*.txt) scripts/mkicons.py
+	@mkdir -p $(dir $@)
+	python3 scripts/mkicons.py assets/icons $@
+
+build/obj/gen/%.c.o: build/gen/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+build/user/gen/font.o: build/gen/font.c
+	@mkdir -p $(dir $@)
+	$(CC) $(UCFLAGS) -c $< -o $@
 
 build/user/crt0.o: user/crt0.asm
 	@mkdir -p $(dir $@)

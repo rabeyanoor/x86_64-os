@@ -1,0 +1,15 @@
+# Icon palette: one character per colour, '.' is transparent.
+K 101418
+W f5f7fa
+w c8d0dc
+g 8a94a6
+D 3c4658
+B 3c7ddc
+b 9cc0f0
+G 3cb45a
+Y f0c040
+y f8dc8c
+R dc463c
+O f08c32
+C 46c8dc
+P 9a64d2
