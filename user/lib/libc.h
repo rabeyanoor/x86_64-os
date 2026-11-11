@@ -17,6 +17,7 @@ struct sys_info {
     uint64_t uptime_ms;
     uint64_t total_kb, free_kb, heap_kb, fs_kb;
     uint64_t switches, threads, processes, quantum_ms;
+    uint64_t disk_total_kb, disk_free_kb;
 };
 
 struct proc_info {

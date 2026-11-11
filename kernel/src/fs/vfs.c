@@ -1,5 +1,6 @@
 #include <fs/vfs.h>
 #include <fs/tarfs.h>
+#include <fs/fat32.h>
 #include <drivers/tty.h>
 #include <mm/heap.h>
 #include <proc/sync.h>
@@ -9,6 +10,7 @@
 static struct node *root;
 static mutex_t lock;
 static uint64_t used_bytes;
+static struct node *disk_root;
 
 static struct node *new_node(struct node *parent, const char *name, int type) {
     struct node *n = kzalloc(sizeof *n);
@@ -162,6 +164,8 @@ static int64_t node_write(struct file *f, const void *buf, uint64_t n) {
     struct node *nd = f->node;
     if (f->flags & O_APPEND)
         f->pos = nd->size;
+    if (nd->disk)
+        nd->dirty = 1;
     int64_t r = -1;
     if (grow(nd, f->pos + n) == 0) {
         if (f->pos > nd->size)
@@ -189,6 +193,85 @@ static int64_t console_write(struct file *f, const void *buf, uint64_t n) {
 }
 
 static const struct file_ops console_ops = { .read = console_read, .write = console_write };
+
+static void disk_path(struct node *n, const char *extra, char *out) {
+    const char *parts[32];
+    int k = 0;
+    if (extra)
+        parts[k++] = extra;
+    for (; n && n != disk_root && k < 32; n = n->parent)
+        parts[k++] = n->name;
+    uint64_t len = 0;
+    out[0] = 0;
+    while (k--) {
+        uint64_t l = strlen(parts[k]);
+        if (len + l + 2 >= PATH_MAX)
+            break;
+        out[len++] = '/';
+        memcpy(out + len, parts[k], l);
+        len += l;
+        out[len] = 0;
+    }
+    if (!len)
+        strcpy(out, "/");
+}
+
+static void sync_node(struct node *n) {
+    if (!n->disk || !n->dirty)
+        return;
+    char path[PATH_MAX];
+    disk_path(n, 0, path);
+    if (fat_write(path, n->data, n->size))
+        kprintf("disk: could not write %s\n", path);
+    n->dirty = 0;
+}
+
+static void load_entry(const struct fat_entry *e, void *ctx) {
+    struct node *dir = ctx;
+    if (child(dir, e->name))
+        return;
+    struct node *n = new_node(dir, e->name, e->dir ? DT_DIR : DT_FILE);
+    if (n) {
+        n->disk = 1;
+        n->size = e->size;
+    }
+}
+
+static int load_dir(struct node *dir) {
+    char path[PATH_MAX];
+    disk_path(dir, 0, path);
+    fat_list(path, load_entry, dir);
+    int files = 0;
+    for (struct node *c = dir->children; c; c = c->sibling) {
+        if (c->type == DT_DIR) {
+            files += load_dir(c);
+            continue;
+        }
+        uint64_t size = c->size;
+        c->size = 0;
+        disk_path(c, 0, path);
+        if (size && grow(c, size) == 0) {
+            int64_t got = fat_read(path, c->data, size);
+            c->size = got > 0 ? (uint64_t)got : 0;
+        }
+        files++;
+    }
+    return files;
+}
+
+void vfs_mount_disk(void) {
+    if (fat_mount())
+        return;
+    mutex_lock(&lock);
+    disk_root = make_path("/disk", DT_DIR);
+    int files = 0;
+    if (disk_root) {
+        disk_root->disk = 1;
+        files = load_dir(disk_root);
+    }
+    mutex_unlock(&lock);
+    kprintf("[OK] Loaded %d files from /disk\n", files);
+}
 
 void vfs_init(const void *initrd, uint64_t size) {
     root = new_node(0, "", DT_DIR);
@@ -219,9 +302,16 @@ void vfs_init(const void *initrd, uint64_t size) {
 
 struct file *vfs_open(const char *path, int flags) {
     mutex_lock(&lock);
-    struct node *n = lookup(path, 0, 0);
-    if (!n && (flags & O_CREATE))
-        n = make_path(path, DT_FILE);
+    struct node *parent;
+    char last[64];
+    struct node *n = lookup(path, &parent, last);
+    if (!n && (flags & O_CREATE)) {
+        int on_disk = parent && parent->disk;
+        if (!on_disk || fat_valid_name(last))
+            n = make_path(path, DT_FILE);
+        if (n && on_disk)
+            n->disk = n->dirty = 1;
+    }
     struct file *f = 0;
     if (n && n->type != DT_DIR) {
         f = kzalloc(sizeof *f);
@@ -231,8 +321,11 @@ struct file *vfs_open(const char *path, int flags) {
             f->refs = 1;
             f->ops = n->type == DT_DEV ? &console_ops : &node_ops;
             n->opens++;
-            if ((flags & O_TRUNC) && n->type == DT_FILE)
+            if ((flags & O_TRUNC) && n->type == DT_FILE) {
                 n->size = 0;
+                if (n->disk)
+                    n->dirty = 1;
+            }
         }
     }
     mutex_unlock(&lock);
@@ -250,6 +343,7 @@ void vfs_close(struct file *f) {
         return;
     mutex_lock(&lock);
     f->node->opens--;
+    sync_node(f->node);
     mutex_unlock(&lock);
     kfree(f);
 }
@@ -294,8 +388,22 @@ int vfs_stat(const char *path, struct dirent *out) {
 int vfs_mkdir(const char *path) {
     mutex_lock(&lock);
     int r = -1;
-    if (!lookup(path, 0, 0))
-        r = make_path(path, DT_DIR) ? 0 : -1;
+    struct node *parent;
+    char last[64];
+    if (!lookup(path, &parent, last) && parent) {
+        if (parent->disk) {
+            char dpath[PATH_MAX];
+            disk_path(parent, last, dpath);
+            if (fat_valid_name(last) && fat_mkdir(dpath) == 0) {
+                struct node *n = make_path(path, DT_DIR);
+                if (n)
+                    n->disk = 1;
+                r = n ? 0 : -1;
+            }
+        } else {
+            r = make_path(path, DT_DIR) ? 0 : -1;
+        }
+    }
     mutex_unlock(&lock);
     return r;
 }
@@ -304,7 +412,13 @@ int vfs_unlink(const char *path) {
     mutex_lock(&lock);
     struct node *n = lookup(path, 0, 0);
     int r = -1;
-    if (n && n != root && n->type != DT_DEV && !n->children && n->opens == 0) {
+    int ok = n && n != root && n != disk_root && n->type != DT_DEV && !n->children && n->opens == 0;
+    if (ok && n->disk) {
+        char dpath[PATH_MAX];
+        disk_path(n, 0, dpath);
+        ok = fat_remove(dpath) == 0;
+    }
+    if (ok) {
         struct node **pp = &n->parent->children;
         while (*pp != n)
             pp = &(*pp)->sibling;

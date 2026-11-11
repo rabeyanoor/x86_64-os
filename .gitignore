@@ -1,2 +1,4 @@
 /build/
 *.iso
+__pycache__/
+/disk.img

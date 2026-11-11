@@ -8,6 +8,9 @@
 #include <gui/console.h>
 #include <lib/kprintf.h>
 #include <arch/x86_64/fpu.h>
+#include <drivers/pci.h>
+#include <drivers/blk.h>
+#include <fs/fat32.h>
 #include <arch/x86_64/gdt.h>
 #include <arch/x86_64/idt.h>
 #include <arch/x86_64/pic.h>
@@ -137,6 +140,8 @@ void kmain(void) {
     thread_create("worker1", worker, (void *)1);
     thread_create("worker2", worker, (void *)2);
 
+    pci_scan();
+    blk_init();
     tty_init();
     syscall_init();
     if (module_request.response && module_request.response->module_count > 0) {
@@ -145,13 +150,14 @@ void kmain(void) {
     } else {
         vfs_init(0, 0);
     }
+    vfs_mount_disk();
 
     wm_init();
     win_sysinfo = sysinfo_create(fb.width - 300, 40);
     win_files = files_create(fb.width - 330, 200);
     win_taskmgr = taskmgr_create(380, 120);
     win_calc = calc_create(700, 300);
-    win_editor = editor_create(300, 160, "/home/user/notes.txt");
+    win_editor = editor_create(300, 160, fat_mounted() ? "/disk/notes.txt" : "/home/user/notes.txt");
     win_term = term_create(30, 30, 80, 26);
     wm_hide(win_taskmgr);
     wm_hide(win_calc);

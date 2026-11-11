@@ -4,6 +4,7 @@ ISO     := x86_64-os.iso
 KERNEL  := build/kernel.elf
 LIMINE  := build/limine
 OVMF    := build/ovmf/ovmf-code-x86_64.fd
+DISK    := disk.img
 
 LIMINE_URL := https://github.com/limine-bootloader/limine/releases/latest/download/limine-binary.tar.gz
 OVMF_URL   := https://github.com/osdev0/edk2-ovmf-stable-bins/releases/latest/download/edk2-ovmf-bins.tar.gz
@@ -18,7 +19,8 @@ CFLAGS := -O2 -g -std=gnu11 -Wall -Wextra \
 LDFLAGS := -nostdlib -static -no-pie -Wl,--gc-sections -Wl,-z,max-page-size=0x1000 \
            -Wl,-z,noexecstack -Wl,--build-id=none -T kernel/linker.ld
 
-QEMUFLAGS := -M q35 -m 2G -serial stdio -no-reboot
+QEMUFLAGS := -M q35 -m 2G -serial stdio -no-reboot \
+             -drive file=$(DISK),if=none,format=raw,id=disk0 -device virtio-blk-pci,drive=disk0
 
 SRCS := $(shell find kernel/src -name '*.c' -o -name '*.S')
 OBJS := $(patsubst kernel/src/%,build/obj/%.o,$(SRCS))
@@ -33,12 +35,17 @@ UPROGS := $(patsubst user/bin/%.c,build/initrd/bin/%,$(wildcard user/bin/*.c))
 UFILES := $(patsubst user/etc/%,build/initrd/etc/%,$(wildcard user/etc/*))
 INITRD := build/initrd.tar
 
-.PHONY: all kernel user iso run run-bios debug test clean distclean
+.PHONY: all kernel user iso disk run run-bios debug test clean distclean
 
 all: iso
 kernel: $(KERNEL)
 user: $(INITRD)
 iso: $(ISO)
+disk: $(DISK)
+
+$(DISK):
+	truncate -s 64M $@
+	mkfs.fat -F 32 -n X86OS $@ >/dev/null
 
 $(KERNEL): $(OBJS) kernel/linker.ld
 	@mkdir -p $(dir $@)
@@ -101,13 +108,13 @@ $(ISO): $(KERNEL) $(INITRD) limine.conf $(LIMINE)/limine
 	   build/iso -o $@ 2>/dev/null
 	$(LIMINE)/limine bios-install $@
 
-run: $(ISO) $(OVMF)
+run: $(ISO) $(OVMF) $(DISK)
 	$(QEMU) $(QEMUFLAGS) -drive if=pflash,unit=0,format=raw,file=$(OVMF),readonly=on -cdrom $(ISO)
 
-run-bios: $(ISO)
+run-bios: $(ISO) $(DISK)
 	$(QEMU) $(QEMUFLAGS) -cdrom $(ISO) -boot d
 
-debug: $(ISO)
+debug: $(ISO) $(DISK)
 	@echo "QEMU is waiting for gdb: run  gdb build/kernel.elf -ex 'target remote :1234'"
 	$(QEMU) $(QEMUFLAGS) -cdrom $(ISO) -boot d -s -S
 
@@ -118,6 +125,6 @@ clean:
 	rm -rf build/obj build/iso build/user build/initrd $(INITRD) $(KERNEL) $(ISO)
 
 distclean:
-	rm -rf build $(ISO)
+	rm -rf build $(ISO) $(DISK)
 
 -include $(OBJS:.o=.d) $(wildcard build/user/*.d)

@@ -11,6 +11,7 @@
 #include <lib/kprintf.h>
 #include <arch/x86_64/io.h>
 #include <arch/x86_64/power.h>
+#include <fs/fat32.h>
 
 enum {
     SYS_READ, SYS_WRITE, SYS_OPEN, SYS_CLOSE, SYS_EXIT, SYS_EXEC, SYS_WAIT,
@@ -161,6 +162,8 @@ static int64_t sys_sysinfo(uint64_t buf) {
     info.fs_kb = vfs_used_bytes() / 1024;
     sched_stats(&info.switches, &info.threads, &info.quantum_ms);
     info.processes = process_count();
+    info.disk_total_kb = fat_total_kb();
+    info.disk_free_kb = fat_free_kb();
     memcpy((void *)buf, &info, sizeof info);
     return 0;
 }

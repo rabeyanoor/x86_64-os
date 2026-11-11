@@ -44,6 +44,7 @@ struct node {
     uint8_t *data;
     uint64_t size, cap;
     int opens;
+    uint8_t disk, dirty;
 };
 
 void vfs_init(const void *initrd, uint64_t size);
@@ -58,3 +59,4 @@ int vfs_unlink(const char *path);
 int64_t vfs_read(struct file *f, void *buf, uint64_t n);
 int64_t vfs_write(struct file *f, const void *buf, uint64_t n);
 uint64_t vfs_used_bytes(void);
+void vfs_mount_disk(void);
