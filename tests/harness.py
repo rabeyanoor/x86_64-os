@@ -77,6 +77,26 @@ class Machine:
     def boot(self):
         return self.wait_for(PROMPT, 90) is not None
 
+    def menu_visible(self):
+        path = os.path.join(self.dir, "menu.ppm")
+        self.monitor("screendump " + path, 0.5)
+        try:
+            with open(path, "rb") as f:
+                data = f.read()
+        except FileNotFoundError:
+            return False
+        body = data[data.index(b"255\n") + 4:] if b"255\n" in data else b""
+        return sum(1 for b in body[::97] if b > 40) > 200
+
+    def boot_entry(self, downs):
+        if not self.wait_for(r"safe mode", 30):
+            return False
+        time.sleep(0.3)
+        for _ in range(downs):
+            self.key("down", 0.2)
+        self.key("ret", 0.2)
+        return self.boot()
+
     def monitor(self, command, wait=0.03):
         if self.mon is None:
             self.mon = socket.socket(socket.AF_UNIX)
