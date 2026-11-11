@@ -10,8 +10,16 @@
 #define PTE_NX       (1UL << 63)
 #define PTE_ADDR     0x000FFFFFFFFFF000UL
 
+#define USER_TOP     0x0000800000000000UL
+
 void vmm_init(void);
 bool vmm_map(uint64_t virt, uint64_t phys, uint64_t flags);
 uint64_t vmm_unmap(uint64_t virt);
 uint64_t vmm_virt_to_phys(uint64_t virt);
 uint64_t *vmm_kernel_pml4(void);
+
+uint64_t *vmm_new_space(void);
+void vmm_free_space(uint64_t *pml4);
+bool vmm_map_in(uint64_t *pml4, uint64_t virt, uint64_t phys, uint64_t flags);
+uint64_t vmm_translate(uint64_t *pml4, uint64_t virt);
+void vmm_switch(uint64_t *pml4);
