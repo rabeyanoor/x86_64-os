@@ -24,6 +24,9 @@
 #include <arch/x86_64/syscall.h>
 #include <drivers/tty.h>
 #include <fs/vfs.h>
+#include <gui/wm.h>
+#include <gui/term.h>
+#include <gui/apps.h>
 
 __attribute__((used, section(".limine_requests")))
 static volatile uint64_t limine_base_revision[] = LIMINE_BASE_REVISION(6);
@@ -59,21 +62,6 @@ __attribute__((used, section(".limine_requests_end")))
 static volatile uint64_t limine_requests_end_marker[] = LIMINE_REQUESTS_END_MARKER;
 
 static volatile uint64_t worker_count[3];
-
-static void draw_status(void) {
-    char text[96];
-    int len = ksnprintf(text, sizeof text, " x86_64-os   uptime %lu s   thread 1: %lu   thread 2: %lu ",
-                        uptime_ms() / 1000, worker_count[1], worker_count[2]);
-    uint32_t fg = fb_rgb(0x1E, 0x3A, 0x5F), bg = fb_rgb(255, 220, 120);
-    uint64_t flags = irq_save();
-    cursor_hide();
-    fb_fill_rect(0, 0, fb.width, FONT_H, bg);
-    for (int i = 0; i < len; i++)
-        console_draw_char(i * FONT_W, 0, text[i], fg, bg);
-    cursor_show();
-    irq_restore(flags);
-}
-
 static mutex_t counter_lock;
 
 static void worker(void *arg) {
@@ -83,14 +71,6 @@ static void worker(void *arg) {
         worker_count[n]++;
         mutex_unlock(&counter_lock);
         sleep(n == 1 ? 100 : 250);
-    }
-}
-
-static void clock_thread(void *arg) {
-    (void)arg;
-    for (;;) {
-        draw_status();
-        sleep(250);
     }
 }
 
@@ -131,15 +111,21 @@ void kmain(void) {
 
     keyboard_init();
     mouse_init();
-    cursor_init(fb.width / 2, fb.height / 2);
     kprintf("input: PS/2 keyboard and mouse ready\n");
 
     sched_init();
-    thread_create("clock", clock_thread, 0);
     thread_create("worker1", worker, (void *)1);
     thread_create("worker2", worker, (void *)2);
 
     tty_init();
+    wm_init();
+    sysinfo_create(fb.width - 300, 40);
+    files_create(fb.width - 330, 220);
+    term_create(30, 30, 80, 26);
+    kprintf("gui: window manager ready, kernel log moves to the terminal\n");
+    console_hook = term_console_putc;
+    wm_start();
+
     syscall_init();
     if (module_request.response && module_request.response->module_count > 0) {
         struct limine_file *m = module_request.response->modules[0];
@@ -150,18 +136,19 @@ void kmain(void) {
     const char *sh_argv[] = { "sh" };
     if (process_spawn("/bin/sh", 1, sh_argv) < 0)
         kprintf("could not start /bin/sh\n");
+
     for (;;) {
         struct input_event ev;
         while (input_pop(&ev)) {
             if (ev.type == INPUT_MOUSE) {
-                cursor_move(ev.dx, ev.dy);
+                wm_mouse(ev.dx, ev.dy, ev.buttons);
             } else if (ev.pressed) {
                 if (ev.key == KEY_F1) {
                     kprintf("\nWriting to an unmapped address...\n");
                     *(volatile uint64_t *)0x0000700000000000ULL = 1;
+                } else {
+                    wm_key(ev.key);
                 }
-                if (ev.key < 0x80)
-                    tty_input((char)ev.key);
             }
         }
         yield();
