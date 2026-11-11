@@ -261,6 +261,8 @@ int vfs_mount(const char *source, const char *target, const char *type) {
             slot->fs = ramfs_create();
             if (!slot->fs)
                 r = -ENOMEM;
+            else if (strcmp(type, "tmpfs") == 0)
+                ramfs_ops.chmod(slot, "/", 0777);
         } else if (strcmp(type, "fat32") == 0) {
             if (strcmp(source, "/dev/vda") != 0)
                 r = -ENOENT;

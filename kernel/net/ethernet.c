@@ -55,6 +55,7 @@ void eth_receive(const uint8_t *frame, uint64_t len) {
 static void netd(void *arg) {
     (void)arg;
     static uint8_t frame[2048];
+    int quiet = 0;
     for (;;) {
         int n, any = 0;
         while ((n = virtio_net_poll(frame, sizeof frame)) != 0) {
@@ -62,8 +63,8 @@ static void netd(void *arg) {
                 eth_receive(frame, n);
             any = 1;
         }
-        if (!any)
-            sleep(1);
+        quiet = any ? 0 : quiet + 1;
+        sleep(quiet < 200 ? 1 : 5);
     }
 }
 
