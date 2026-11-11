@@ -4,35 +4,11 @@
 #include <stddef.h>
 #include <stdarg.h>
 
-#define DT_FILE 1
-#define DT_DIR  2
+#include <minios.h>
 
-#define O_READ   0
-#define O_CREATE 1
-#define O_TRUNC  2
-#define O_APPEND 4
+#define WNOHANG 1
 
-struct sys_info {
-    char version[16];
-    uint64_t uptime_ms;
-    uint64_t total_kb, free_kb, heap_kb, fs_kb;
-    uint64_t switches, threads, processes, quantum_ms;
-    uint64_t disk_total_kb, disk_free_kb;
-};
-
-struct proc_info {
-    int pid, ppid;
-    char name[32];
-    int state;
-    int priority;
-    uint64_t cpu_ms;
-};
-
-struct dirent {
-    char name[64];
-    uint64_t size;
-    uint32_t type;
-};
+extern int errno;
 
 int64_t read(int fd, void *buf, uint64_t n);
 int64_t write(int fd, const void *buf, uint64_t n);
@@ -40,23 +16,44 @@ int open(const char *path, int flags);
 int close(int fd);
 __attribute__((noreturn)) void exit(int code);
 int exec(const char *path, char *const argv[]);
+int execve(const char *path, char *const argv[]);
+int fork(void);
+int waitpid(int pid, int *status, int options);
 int wait(int pid);
 int readdir(const char *path, uint64_t index, struct dirent *out);
-int sleep_ms(uint64_t ms);
-int getpid(void);
-void *sbrk(int64_t inc);
-uint64_t uptime_ms(void);
-uint64_t free_kb(void);
+int stat(const char *path, struct dirent *out);
 int mkdir(const char *path);
 int unlink(const char *path);
 int chdir(const char *path);
 int getcwd(char *buf, uint64_t size);
-int stat(const char *path, struct dirent *out);
+int chmod(const char *path, uint32_t mode);
+int mount(const char *source, const char *target, const char *type);
+int umount(const char *target);
+int mounts(int index, struct mount_info *out);
+int sleep_ms(uint64_t ms);
+int getpid(void);
+int getppid(void);
+int getuid(void);
+int setuid(int uid);
+void *sbrk(int64_t inc);
+uint64_t uptime_ms(void);
+int meminfo(struct mem_info *out);
+uint64_t free_kb(void);
+int sysinfo(struct sys_info *out);
 int ps(struct proc_info *out, int max);
 int kill(int pid);
+int setpriority(int pid, int priority);
+int schedinfo(struct sched_info *out);
+int schedset(int policy, uint64_t quantum_ms);
+int yield(void);
 int power(int what);
-int sysinfo(struct sys_info *out);
-int fork(void);
+int64_t syscall6(uint64_t n, uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e);
+
+const char *strerror(int err);
+void perror(const char *what);
+const char *state_name(int state);
+const char *user_name(int uid);
+void format_time(uint32_t t, char *out, int size);
 
 size_t strlen(const char *s);
 int strcmp(const char *a, const char *b);
@@ -66,6 +63,11 @@ char *strcat(char *d, const char *s);
 void *memset(void *d, int c, size_t n);
 void *memcpy(void *d, const void *s, size_t n);
 int atoi(const char *s);
+char *strchr(const char *s, int c);
+char *strncpy(char *d, const char *s, size_t n);
+void *memmove(void *d, const void *s, size_t n);
+int memcmp(const void *a, const void *b, size_t n);
+int64_t strtol(const char *s, char **end, int base);
 
 int vsnprintf(char *buf, size_t size, const char *fmt, va_list ap);
 int snprintf(char *buf, size_t size, const char *fmt, ...);

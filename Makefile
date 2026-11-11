@@ -30,7 +30,7 @@ KOBJS := $(patsubst %,build/obj/%.o,$(KSRCS))
 
 UCFLAGS := -O2 -std=gnu11 -Wall -Wextra -ffreestanding -fstack-protector-strong -mstack-protector-guard=global \
            -fno-pic -fcf-protection=none -fno-tree-loop-distribute-patterns \
-           -fno-math-errno -I user/libc -I user/gui -MMD -MP
+           -fno-math-errno -I user/libc -I user/gui -I include/uapi -MMD -MP
 ULDFLAGS := -nostdlib -static -no-pie -Wl,--gc-sections -Wl,--build-id=none \
             -Wl,-z,noexecstack -T user/linker.ld
 ULIBSRCS := $(wildcard user/libc/*.c) $(wildcard user/gui/*.c)

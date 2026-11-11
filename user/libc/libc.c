@@ -1,47 +1,5 @@
 #include "libc.h"
 
-enum {
-    SYS_READ, SYS_WRITE, SYS_OPEN, SYS_CLOSE, SYS_EXIT, SYS_EXEC, SYS_WAIT,
-    SYS_READDIR, SYS_SLEEP, SYS_GETPID, SYS_SBRK, SYS_UPTIME, SYS_MEMINFO,
-    SYS_MKDIR, SYS_UNLINK, SYS_CHDIR, SYS_GETCWD, SYS_STAT, SYS_PS, SYS_KILL,
-    SYS_POWER, SYS_SYSINFO, SYS_FORK,
-};
-
-static int64_t sys(uint64_t n, uint64_t a, uint64_t b, uint64_t c) {
-    int64_t r;
-    asm volatile ("syscall" : "=a"(r) : "a"(n), "D"(a), "S"(b), "d"(c) : "rcx", "r11", "memory");
-    return r;
-}
-
-int64_t read(int fd, void *buf, uint64_t n) { return sys(SYS_READ, fd, (uint64_t)buf, n); }
-int64_t write(int fd, const void *buf, uint64_t n) { return sys(SYS_WRITE, fd, (uint64_t)buf, n); }
-int open(const char *path, int flags) { return sys(SYS_OPEN, (uint64_t)path, flags, 0); }
-int close(int fd) { return sys(SYS_CLOSE, fd, 0, 0); }
-int exec(const char *path, char *const argv[]) { return sys(SYS_EXEC, (uint64_t)path, (uint64_t)argv, 0); }
-int wait(int pid) { return sys(SYS_WAIT, pid, 0, 0); }
-int readdir(const char *path, uint64_t i, struct dirent *o) { return sys(SYS_READDIR, (uint64_t)path, i, (uint64_t)o); }
-int sleep_ms(uint64_t ms) { return sys(SYS_SLEEP, ms, 0, 0); }
-int getpid(void) { return sys(SYS_GETPID, 0, 0, 0); }
-void *sbrk(int64_t inc) { return (void *)sys(SYS_SBRK, inc, 0, 0); }
-uint64_t uptime_ms(void) { return sys(SYS_UPTIME, 0, 0, 0); }
-uint64_t free_kb(void) { return sys(SYS_MEMINFO, 0, 0, 0); }
-int mkdir(const char *path) { return sys(SYS_MKDIR, (uint64_t)path, 0, 0); }
-int unlink(const char *path) { return sys(SYS_UNLINK, (uint64_t)path, 0, 0); }
-int chdir(const char *path) { return sys(SYS_CHDIR, (uint64_t)path, 0, 0); }
-int getcwd(char *buf, uint64_t size) { return sys(SYS_GETCWD, (uint64_t)buf, size, 0); }
-int stat(const char *path, struct dirent *out) { return sys(SYS_STAT, (uint64_t)path, (uint64_t)out, 0); }
-int ps(struct proc_info *out, int max) { return sys(SYS_PS, (uint64_t)out, max, 0); }
-int kill(int pid) { return sys(SYS_KILL, pid, 0, 0); }
-int power(int what) { return sys(SYS_POWER, what, 0, 0); }
-int sysinfo(struct sys_info *out) { return sys(SYS_SYSINFO, (uint64_t)out, 0, 0); }
-int fork(void) { return sys(SYS_FORK, 0, 0, 0); }
-
-void exit(int code) {
-    sys(SYS_EXIT, code, 0, 0);
-    for (;;)
-        ;
-}
-
 size_t strlen(const char *s) {
     size_t n = 0;
     while (s[n])
@@ -211,6 +169,9 @@ int vsnprintf(char *buf, size_t size, const char *fmt, va_list ap) {
         }
         case 'u':
             put_num(&o, lng ? va_arg(ap, uint64_t) : va_arg(ap, unsigned), 10, 0, width, pad, left);
+            break;
+        case 'o':
+            put_num(&o, lng ? va_arg(ap, uint64_t) : va_arg(ap, unsigned), 8, 0, width, pad, left);
             break;
         case 'x':
             put_num(&o, lng ? va_arg(ap, uint64_t) : va_arg(ap, unsigned), 16, 0, width, pad, left);
