@@ -31,5 +31,5 @@ void lapic_init(void) {
     lapic_write(LAPIC_SVR, lapic_read(LAPIC_SVR) | 0x100 | 0xFF);
     lapic_write(LAPIC_LVT0, 0x700);
     lapic_write(LAPIC_LVT1, 0x400);
-    kprintf("lapic: at %lx, LINT0 passes PIC interrupts\n", phys);
+    kprintf("[OK] Local APIC at %lx\n", phys);
 }

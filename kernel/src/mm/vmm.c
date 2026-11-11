@@ -18,7 +18,7 @@ void vmm_init(void) {
             kernel_pml4[i] = phys | PTE_PRESENT | PTE_WRITE;
         }
     }
-    kprintf("vmm: PML4 at %lx\n", read_cr3() & PTE_ADDR);
+    kprintf("[OK] Paging: 4-level, kernel PML4 at %lx\n", read_cr3() & PTE_ADDR);
 }
 
 uint64_t *vmm_kernel_pml4(void) {

@@ -58,7 +58,7 @@ void heap_init(void) {
     heap_end = HEAP_BASE;
     if (!grow(64 * 1024))
         panic("heap: cannot map the first pages");
-    kprintf("heap: ready at %lx\n", HEAP_BASE);
+    kprintf("[OK] Kernel heap at %lx\n", HEAP_BASE);
 }
 
 static void split(struct block *b, size_t size) {
@@ -168,6 +168,5 @@ void heap_selftest(void) {
 
     if (heap_used() != start_used)
         panic("heap test: %lu bytes leaked", heap_used() - start_used);
-    kprintf("heap: %d kmalloc/kfree rounds passed, no leaks (heap %lu KB)\n",
-            ROUNDS, heap_size() / 1024);
+    kprintf("[OK] Heap self-test: %d kmalloc/kfree rounds, no leaks\n", ROUNDS);
 }

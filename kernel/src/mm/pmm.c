@@ -1,6 +1,7 @@
 #include <mm/pmm.h>
 #include <lib/string.h>
 #include <lib/kprintf.h>
+#include <drivers/serial.h>
 #include <proc/spinlock.h>
 
 uint64_t hhdm_offset;
@@ -29,7 +30,9 @@ void pmm_init(struct limine_memmap_response *memmap, uint64_t hhdm) {
     uint64_t top = 0;
     for (uint64_t i = 0; i < memmap->entry_count; i++) {
         struct limine_memmap_entry *e = memmap->entries[i];
-        kprintf("  mem %016lx-%016lx %s\n", e->base, e->base + e->length, type_name(e->type));
+        char line[96];
+        ksnprintf(line, sizeof line, "  mem %016lx-%016lx %s\n", e->base, e->base + e->length, type_name(e->type));
+        serial_write(line);
         if (e->type == LIMINE_MEMMAP_USABLE && e->base + e->length > top)
             top = e->base + e->length;
     }
@@ -70,8 +73,7 @@ void pmm_init(struct limine_memmap_response *memmap, uint64_t hhdm) {
         free_count--;
     }
     total_count = free_count;
-    kprintf("pmm: %lu MB free, bitmap %lu KB at %lx\n",
-            free_count * PAGE_SIZE / (1024 * 1024), bitmap_bytes / 1024, bitmap_phys);
+    kprintf("[OK] Memory detected: %lu MB free\n", free_count * PAGE_SIZE / (1024 * 1024));
 }
 
 uint64_t pmm_alloc(void) {

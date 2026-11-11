@@ -87,16 +87,22 @@ void kmain(void) {
     serial_init();
     fb_init(lfb);
     console_init(fb_rgb(230, 230, 230), fb_rgb(0x1E, 0x3A, 0x5F));
-    kprintf("Welcome to x86_64-os\n");
-    kprintf("framebuffer %lux%lu, pitch %lu\n", fb.width, fb.height, fb.pitch);
+    kprintf("=================================\n");
+    kprintf("            x86_64-os\n");
+    kprintf("=================================\n\n");
+    kprintf("Bootloader:   Limine\n");
+    kprintf("Architecture: x86_64\n");
+    kprintf("Kernel:       x86_64-os %s\n\n", KERNEL_VERSION);
+    kprintf("[OK] Framebuffer %lux%lu\n", fb.width, fb.height);
+    kprintf("[OK] Serial port COM1\n");
 
     gdt_init();
-    kprintf("gdt: loaded, tss ready\n");
+    kprintf("[OK] GDT and TSS loaded\n");
     idt_init();
-    kprintf("idt: 256 vectors\n");
+    kprintf("[OK] IDT with 256 vectors\n");
     pic_init();
     sti();
-    kprintf("interrupts: on, PIC at vectors 32-47\n");
+    kprintf("[OK] Interrupt system ready\n");
 
     if (!memmap_request.response || !hhdm_request.response)
         panic("no memory map from the bootloader");
@@ -107,11 +113,11 @@ void kmain(void) {
 
     lapic_init();
     pit_init();
-    kprintf("timer: PIT at %d Hz\n", PIT_HZ);
+    kprintf("[OK] Timer initialized (%d Hz)\n", PIT_HZ);
 
     keyboard_init();
     mouse_init();
-    kprintf("input: PS/2 keyboard and mouse ready\n");
+    kprintf("[OK] PS/2 keyboard and mouse\n");
 
     sched_init();
     thread_create("worker1", worker, (void *)1);
@@ -122,7 +128,7 @@ void kmain(void) {
     sysinfo_create(fb.width - 300, 40);
     files_create(fb.width - 330, 220);
     term_create(30, 30, 80, 26);
-    kprintf("gui: window manager ready, kernel log moves to the terminal\n");
+    kprintf("[OK] Window manager\n");
     console_hook = term_console_putc;
     wm_start();
 
@@ -135,7 +141,7 @@ void kmain(void) {
     }
     const char *sh_argv[] = { "sh" };
     if (process_spawn("/bin/sh", 1, sh_argv) < 0)
-        kprintf("could not start /bin/sh\n");
+        kprintf("[FAIL] could not start /bin/sh\n");
 
     for (;;) {
         struct input_event ev;
