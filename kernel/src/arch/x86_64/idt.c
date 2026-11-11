@@ -3,6 +3,7 @@
 #include <arch/x86_64/pic.h>
 #include <arch/x86_64/io.h>
 #include <lib/kprintf.h>
+#include <proc/process.h>
 
 struct idt_entry {
     uint16_t offset_low;
@@ -59,6 +60,13 @@ void irq_register(uint8_t irq, irq_handler_t handler) {
 
 static void exception(struct regs *r) {
     cli();
+    if ((r->cs & 3) && process_current()) {
+        kprintf("\n[%s] %s at rip %lx", process_current()->name, exception_names[r->vector], r->rip);
+        if (r->vector == 14)
+            kprintf(", address %lx", read_cr2());
+        kprintf(": process killed\n");
+        process_exit(-1);
+    }
     kprintf("\n\n!!! CPU EXCEPTION %lu: %s (error code 0x%lx)\n",
             r->vector, exception_names[r->vector], r->error);
     if (r->vector == 14) {

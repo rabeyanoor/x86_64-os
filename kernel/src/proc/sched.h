@@ -2,6 +2,8 @@
 
 #include <stdint.h>
 
+struct process;
+
 enum thread_state { THREAD_READY, THREAD_RUNNING, THREAD_SLEEPING, THREAD_BLOCKED, THREAD_DEAD };
 
 struct thread {
@@ -14,12 +16,14 @@ struct thread {
     uint64_t wake_tick;
     struct thread *next;
     struct thread *wait_next;
+    struct process *proc;
 };
 
 typedef void (*thread_fn)(void *arg);
 
 void sched_init(void);
 struct thread *thread_create(const char *name, thread_fn fn, void *arg);
+struct thread *thread_create_ex(const char *name, thread_fn fn, void *arg, struct process *proc);
 __attribute__((noreturn)) void thread_exit(void);
 struct thread *thread_current(void);
 void schedule(void);

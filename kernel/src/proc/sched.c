@@ -6,6 +6,9 @@
 #include <mm/heap.h>
 #include <lib/string.h>
 #include <lib/kprintf.h>
+#include <mm/vmm.h>
+#include <proc/process.h>
+#include <arch/x86_64/syscall.h>
 
 #define STACK_SIZE (16 * 1024)
 #define SLICE_TICKS 2
@@ -39,6 +42,10 @@ void sched_init(void) {
 }
 
 struct thread *thread_create(const char *name, thread_fn fn, void *arg) {
+    return thread_create_ex(name, fn, arg, 0);
+}
+
+struct thread *thread_create_ex(const char *name, thread_fn fn, void *arg, struct process *proc) {
     struct thread *t = kzalloc(sizeof *t);
     t->stack = kmalloc(STACK_SIZE);
     if (!t || !t->stack)
@@ -46,6 +53,7 @@ struct thread *thread_create(const char *name, thread_fn fn, void *arg) {
     t->stack_top = ((uint64_t)t->stack + STACK_SIZE) & ~0xFULL;
     t->id = next_id++;
     strncpy(t->name, name, sizeof t->name - 1);
+    t->proc = proc;
 
     uint64_t *sp = (uint64_t *)t->stack_top;
     *--sp = (uint64_t)thread_trampoline;
@@ -113,8 +121,11 @@ void schedule(void) {
         prev->state = THREAD_READY;
     next->state = THREAD_RUNNING;
     current = next;
-    if (next->stack_top)
+    if (next->stack_top) {
         tss_set_kernel_stack(next->stack_top);
+        syscall_set_kernel_stack(next->stack_top);
+    }
+    vmm_switch(next->proc ? next->proc->pml4 : vmm_kernel_pml4());
     switch_context(&prev->rsp, next->rsp);
     reap();
 }
