@@ -13,6 +13,7 @@ extern uint64_t hhdm_offset;
 
 void pmm_init(struct limine_memmap_response *memmap, uint64_t hhdm);
 uint64_t pmm_alloc(void);
+uint64_t pmm_alloc_contig(uint64_t count);
 void pmm_free(uint64_t phys);
 uint64_t pmm_free_pages(void);
 uint64_t pmm_total_pages(void);

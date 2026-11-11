@@ -98,6 +98,25 @@ uint64_t pmm_alloc(void) {
     return 0;
 }
 
+uint64_t pmm_alloc_contig(uint64_t count) {
+    uint64_t flags = spin_lock_irqsave(&lock);
+    uint64_t run = 0;
+    for (uint64_t i = 1; i < bitmap_pages; i++) {
+        run = bit_test(i) ? 0 : run + 1;
+        if (run == count) {
+            uint64_t first = i + 1 - count;
+            for (uint64_t j = first; j <= i; j++)
+                bit_set(j);
+            free_count -= count;
+            spin_unlock_irqrestore(&lock, flags);
+            memset(PHYS_TO_VIRT(first * PAGE_SIZE), 0, count * PAGE_SIZE);
+            return first * PAGE_SIZE;
+        }
+    }
+    spin_unlock_irqrestore(&lock, flags);
+    return 0;
+}
+
 void pmm_free(uint64_t phys) {
     uint64_t i = phys / PAGE_SIZE;
     if (phys % PAGE_SIZE || i >= bitmap_pages)
