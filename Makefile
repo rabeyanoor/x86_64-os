@@ -23,7 +23,8 @@ LDFLAGS := -nostdlib -static -no-pie -Wl,--gc-sections -Wl,-z,max-page-size=0x10
 
 QEMUFLAGS := -M q35 -m 1G -serial stdio -no-reboot \
              -drive file=$(DISK),if=none,format=raw,id=disk0 -device virtio-blk-pci,drive=disk0 \
-             -netdev user,id=net0 -device virtio-net-pci,netdev=net0,romfile=
+             -netdev user,id=net0 -device virtio-net-pci,netdev=net0,romfile= \
+             -device ich9-usb-uhci1,id=uhci -device usb-kbd,bus=uhci.0,port=1
 
 KSRCS := $(shell find boot kernel gui -name '*.c' -o -name '*.asm')
 KOBJS := $(patsubst %,build/obj/%.o,$(KSRCS)) build/obj/gen/font.c.o build/obj/gen/icons.c.o
