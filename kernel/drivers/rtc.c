@@ -1,5 +1,6 @@
 #include <drivers/rtc.h>
 #include <arch/io.h>
+#include <drivers/timer.h>
 
 static uint8_t cmos(uint8_t reg) {
     outb(0x70, reg);
@@ -61,4 +62,26 @@ void rtc_local(struct rtc_time *t) {
     }
     t->hour = m / 60;
     t->minute = m % 60;
+}
+
+uint32_t time_from_date(int year, int month, int day, int hour, int minute, int second) {
+    uint64_t days = 0;
+    for (int y = 1970; y < year; y++)
+        days += ((y % 4 == 0 && y % 100 != 0) || y % 400 == 0) ? 366 : 365;
+    for (int m = 1; m < month; m++)
+        days += days_in(m, year);
+    days += day - 1;
+    return (uint32_t)(days * 86400 + hour * 3600 + minute * 60 + second);
+}
+
+static uint32_t boot_time;
+
+uint32_t time_now(void) {
+    if (!boot_time) {
+        struct rtc_time t;
+        rtc_read(&t);
+        boot_time = time_from_date(t.year, t.month, t.day, t.hour, t.minute, t.second)
+                  - (uint32_t)(uptime_ms() / 1000);
+    }
+    return boot_time + (uint32_t)(uptime_ms() / 1000);
 }

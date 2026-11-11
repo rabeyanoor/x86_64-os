@@ -8,7 +8,8 @@ struct tar_entry {
     const uint8_t *data;
     uint64_t size;
     uint32_t type;
+    uint32_t mode;
 };
 
-int tarfs_load(const void *archive, uint64_t size);
-const struct tar_entry *tarfs_entry(int i);
+int initramfs_load(const void *archive, uint64_t size);
+const struct tar_entry *initramfs_entry(int i);

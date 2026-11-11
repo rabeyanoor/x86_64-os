@@ -26,7 +26,7 @@ static void normalize(char *out, const char *in, uint64_t max) {
         out[--n] = 0;
 }
 
-int tarfs_load(const void *archive, uint64_t size) {
+int initramfs_load(const void *archive, uint64_t size) {
     entries = kzalloc(sizeof(struct tar_entry) * MAX_ENTRIES);
     const uint8_t *p = archive;
     const uint8_t *end = p + size;
@@ -48,13 +48,14 @@ int tarfs_load(const void *archive, uint64_t size) {
         e->data = p + 512;
         e->size = fsize;
         e->type = type == '5' ? DT_DIR : DT_FILE;
-        if (e->path[0] && (type == '0' || type == 0 || type == '5'))
+        e->mode = octal(h + 100, 8) & 0777;
+        if (e->path[0] && strcmp(e->path, ".") != 0 && (type == '0' || type == 0 || type == '5'))
             count++;
         p += 512 + ((fsize + 511) & ~511ULL);
     }
     return count;
 }
 
-const struct tar_entry *tarfs_entry(int i) {
+const struct tar_entry *initramfs_entry(int i) {
     return i >= 0 && i < count ? &entries[i] : 0;
 }

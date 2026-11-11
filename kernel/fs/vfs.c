@@ -1,37 +1,14 @@
 #include <fs/vfs.h>
-#include <fs/initramfs.h>
+#include <fs/ramfs.h>
 #include <fs/fat32.h>
-#include <drivers/tty.h>
-#include <mm/heap.h>
+#include <fs/initramfs.h>
+#include <drivers/virtio_blk.h>
 #include <sync/sync.h>
 #include <lib/string.h>
 #include <kernel/printk.h>
 
-static struct node *root;
-static mutex_t lock;
-static uint64_t used_bytes;
-static struct node *disk_root;
-
-static struct node *new_node(struct node *parent, const char *name, int type) {
-    struct node *n = kzalloc(sizeof *n);
-    if (!n)
-        return 0;
-    strncpy(n->name, name, sizeof n->name - 1);
-    n->type = type;
-    n->parent = parent ? parent : n;
-    if (parent) {
-        n->sibling = parent->children;
-        parent->children = n;
-    }
-    return n;
-}
-
-static struct node *child(struct node *dir, const char *name) {
-    for (struct node *c = dir->children; c; c = c->sibling)
-        if (strcmp(c->name, name) == 0)
-            return c;
-    return 0;
-}
+static struct vfs_mount mounts[MAX_MOUNTS];
+static mutex_t mount_lock;
 
 int vfs_resolve(const char *cwd, const char *path, char *out) {
     char tmp[PATH_MAX * 2];
@@ -41,7 +18,7 @@ int vfs_resolve(const char *cwd, const char *path, char *out) {
         strncpy(tmp, cwd && cwd[0] ? cwd : "/", sizeof tmp - 1);
         uint64_t n = strlen(tmp);
         if (n + 1 + strlen(path) >= sizeof tmp)
-            return -1;
+            return -EINVAL;
         tmp[n] = '/';
         strcpy(tmp + n + 1, path);
     }
@@ -70,7 +47,7 @@ int vfs_resolve(const char *cwd, const char *path, char *out) {
             continue;
         }
         if (seg >= 64 || len + 1 + seg >= PATH_MAX)
-            return -1;
+            return -EINVAL;
         out[len++] = '/';
         memcpy(out + len, start, seg);
         len += seg;
@@ -81,365 +58,319 @@ int vfs_resolve(const char *cwd, const char *path, char *out) {
     return 0;
 }
 
-static struct node *lookup(const char *path, struct node **parent_out, char *last) {
-    char norm[PATH_MAX];
-    if (vfs_resolve("/", path, norm))
-        return 0;
-    struct node *cur = root, *parent = root;
-    if (last)
-        last[0] = 0;
-    char *p = norm;
-    while (*p) {
-        while (*p == '/')
-            p++;
-        if (!*p)
-            break;
-        char name[64];
-        int i = 0;
-        while (*p && *p != '/' && i < 63)
-            name[i++] = *p++;
-        name[i] = 0;
-        int final = *p == 0;
-        parent = cur;
-        if (final && last)
-            strcpy(last, name);
-        cur = cur && cur->type == DT_DIR ? child(cur, name) : 0;
-        if (!cur && !final)
-            parent = 0;
-        if (!cur)
-            break;
+static struct vfs_mount *find_mount(const char *path, const char **rel) {
+    struct vfs_mount *best = 0;
+    uint64_t best_len = 0;
+    for (int i = 0; i < MAX_MOUNTS; i++) {
+        struct vfs_mount *m = &mounts[i];
+        if (!m->used)
+            continue;
+        uint64_t n = strlen(m->target);
+        int match = strcmp(m->target, "/") == 0
+                 || (strncmp(path, m->target, n) == 0 && (path[n] == 0 || path[n] == '/'));
+        if (match && (!best || n > best_len)) {
+            best = m;
+            best_len = n;
+        }
     }
-    if (parent_out)
-        *parent_out = parent;
-    return cur;
+    if (best && rel) {
+        const char *r = strcmp(best->target, "/") == 0 ? path : path + best_len;
+        *rel = *r ? r : "/";
+    }
+    return best;
 }
 
-static struct node *make_path(const char *path, int type) {
-    struct node *parent;
-    char last[64];
-    struct node *n = lookup(path, &parent, last);
-    if (n)
-        return n->type == type ? n : 0;
-    if (!parent || parent->type != DT_DIR || !last[0])
-        return 0;
-    return new_node(parent, last, type);
-}
-
-static int grow(struct node *n, uint64_t need) {
-    if (need <= n->cap)
-        return 0;
-    uint64_t cap = n->cap ? n->cap : 256;
-    while (cap < need)
-        cap *= 2;
-    uint8_t *data = kmalloc(cap);
-    if (!data)
-        return -1;
-    if (n->data) {
-        memcpy(data, n->data, n->size);
-        kfree(n->data);
-    }
-    used_bytes += cap - n->cap;
-    n->data = data;
-    n->cap = cap;
+static int parent_path(const char *path, char *out) {
+    strncpy(out, path, PATH_MAX - 1);
+    out[PATH_MAX - 1] = 0;
+    char *slash = 0;
+    for (char *p = out; *p; p++)
+        if (*p == '/')
+            slash = p;
+    if (!slash || strcmp(path, "/") == 0)
+        return -ENOENT;
+    if (slash == out)
+        out[1] = 0;
+    else
+        *slash = 0;
     return 0;
 }
 
-static int64_t node_read(struct file *f, void *buf, uint64_t n) {
-    mutex_lock(&lock);
-    struct node *nd = f->node;
-    int64_t r = 0;
-    if (f->pos < nd->size) {
-        if (n > nd->size - f->pos)
-            n = nd->size - f->pos;
-        memcpy(buf, nd->data + f->pos, n);
-        f->pos += n;
-        r = n;
-    }
-    mutex_unlock(&lock);
-    return r;
-}
-
-static int64_t node_write(struct file *f, const void *buf, uint64_t n) {
-    mutex_lock(&lock);
-    struct node *nd = f->node;
-    if (f->flags & O_APPEND)
-        f->pos = nd->size;
-    if (nd->disk)
-        nd->dirty = 1;
-    int64_t r = -1;
-    if (grow(nd, f->pos + n) == 0) {
-        if (f->pos > nd->size)
-            memset(nd->data + nd->size, 0, f->pos - nd->size);
-        memcpy(nd->data + f->pos, buf, n);
-        f->pos += n;
-        if (f->pos > nd->size)
-            nd->size = f->pos;
-        r = n;
-    }
-    mutex_unlock(&lock);
-    return r;
-}
-
-static const struct file_ops node_ops = { .read = node_read, .write = node_write };
-
-static int64_t console_read(struct file *f, void *buf, uint64_t n) {
-    (void)f;
-    return tty_read(buf, n);
-}
-
-static int64_t console_write(struct file *f, const void *buf, uint64_t n) {
-    (void)f;
-    return tty_write(buf, n);
-}
-
-static const struct file_ops console_ops = { .read = console_read, .write = console_write };
-
-static void disk_path(struct node *n, const char *extra, char *out) {
-    const char *parts[32];
-    int k = 0;
-    if (extra)
-        parts[k++] = extra;
-    for (; n && n != disk_root && k < 32; n = n->parent)
-        parts[k++] = n->name;
-    uint64_t len = 0;
-    out[0] = 0;
-    while (k--) {
-        uint64_t l = strlen(parts[k]);
-        if (len + l + 2 >= PATH_MAX)
-            break;
-        out[len++] = '/';
-        memcpy(out + len, parts[k], l);
-        len += l;
-        out[len] = 0;
-    }
-    if (!len)
-        strcpy(out, "/");
-}
-
-static void sync_node(struct node *n) {
-    if (!n->disk || !n->dirty)
-        return;
-    char path[PATH_MAX];
-    disk_path(n, 0, path);
-    if (fat_write(path, n->data, n->size))
-        kprintf("disk: could not write %s\n", path);
-    n->dirty = 0;
-}
-
-static void load_entry(const struct fat_entry *e, void *ctx) {
-    struct node *dir = ctx;
-    if (child(dir, e->name))
-        return;
-    struct node *n = new_node(dir, e->name, e->dir ? DT_DIR : DT_FILE);
-    if (n) {
-        n->disk = 1;
-        n->size = e->size;
-    }
-}
-
-static int load_dir(struct node *dir) {
-    char path[PATH_MAX];
-    disk_path(dir, 0, path);
-    fat_list(path, load_entry, dir);
-    int files = 0;
-    for (struct node *c = dir->children; c; c = c->sibling) {
-        if (c->type == DT_DIR) {
-            files += load_dir(c);
-            continue;
-        }
-        uint64_t size = c->size;
-        c->size = 0;
-        disk_path(c, 0, path);
-        if (size && grow(c, size) == 0) {
-            int64_t got = fat_read(path, c->data, size);
-            c->size = got > 0 ? (uint64_t)got : 0;
-        }
-        files++;
-    }
-    return files;
-}
-
-void vfs_mount_disk(void) {
-    if (fat_mount())
-        return;
-    mutex_lock(&lock);
-    disk_root = make_path("/disk", DT_DIR);
-    int files = 0;
-    if (disk_root) {
-        disk_root->disk = 1;
-        files = load_dir(disk_root);
-    }
-    mutex_unlock(&lock);
-    kprintf("[OK] Loaded %d files from /disk\n", files);
-}
-
-void vfs_init(const void *initrd, uint64_t size) {
-    root = new_node(0, "", DT_DIR);
-    const char *dirs[] = { "/bin", "/etc", "/home", "/home/user", "/tmp", "/dev" };
-    for (unsigned i = 0; i < sizeof dirs / sizeof *dirs; i++)
-        make_path(dirs[i], DT_DIR);
-    make_path("/dev/console", DT_DEV);
-
-    int count = initrd ? tarfs_load(initrd, size) : 0;
-    int files = 0;
-    for (int i = 0; i < count; i++) {
-        const struct tar_entry *e = tarfs_entry(i);
-        char path[PATH_MAX];
-        ksnprintf(path, sizeof path, "/%s", e->path);
-        if (e->type == DT_DIR) {
-            make_path(path, DT_DIR);
-            continue;
-        }
-        struct node *n = make_path(path, DT_FILE);
-        if (n && grow(n, e->size ? e->size : 1) == 0) {
-            memcpy(n->data, e->data, e->size);
-            n->size = e->size;
-            files++;
-        }
-    }
-    kprintf("[OK] Filesystem: ramfs with %d files\n", files);
-}
-
-struct file *vfs_open(const char *path, int flags) {
-    mutex_lock(&lock);
-    struct node *parent;
-    char last[64];
-    struct node *n = lookup(path, &parent, last);
-    if (!n && (flags & O_CREATE)) {
-        int on_disk = parent && parent->disk;
-        if (!on_disk || fat_valid_name(last))
-            n = make_path(path, DT_FILE);
-        if (n && on_disk)
-            n->disk = n->dirty = 1;
-    }
-    struct file *f = 0;
-    if (n && n->type != DT_DIR) {
-        f = kzalloc(sizeof *f);
-        if (f) {
-            f->node = n;
-            f->flags = flags;
-            f->refs = 1;
-            f->ops = n->type == DT_DEV ? &console_ops : &node_ops;
-            n->opens++;
-            if ((flags & O_TRUNC) && n->type == DT_FILE) {
-                n->size = 0;
-                if (n->disk)
-                    n->dirty = 1;
-            }
-        }
-    }
-    mutex_unlock(&lock);
-    return f;
-}
-
-struct file *vfs_dup(struct file *f) {
-    if (f)
-        __atomic_add_fetch(&f->refs, 1, __ATOMIC_SEQ_CST);
-    return f;
-}
-
-void vfs_close(struct file *f) {
-    if (!f || __atomic_sub_fetch(&f->refs, 1, __ATOMIC_SEQ_CST) != 0)
-        return;
-    mutex_lock(&lock);
-    f->node->opens--;
-    sync_node(f->node);
-    mutex_unlock(&lock);
-    kfree(f);
-}
-
-static void fill(struct node *n, struct dirent *out) {
-    strncpy(out->name, n->name, sizeof out->name - 1);
-    out->name[sizeof out->name - 1] = 0;
-    out->size = n->size;
-    out->type = n->type == DT_DEV ? DT_FILE : n->type;
-}
-
-int vfs_readdir(const char *path, uint64_t index, struct dirent *out) {
-    mutex_lock(&lock);
-    struct node *d = lookup(path, 0, 0);
-    int r = -1;
-    if (d && d->type == DT_DIR) {
-        uint64_t count = 0;
-        for (struct node *c = d->children; c; c = c->sibling)
-            count++;
-        r = 0;
-        if (index < count) {
-            struct node *c = d->children;
-            for (uint64_t i = 0; i < count - 1 - index; i++)
-                c = c->sibling;
-            fill(c, out);
-            r = 1;
-        }
-    }
-    mutex_unlock(&lock);
-    return r;
+static int allowed(const struct dirent *st, uint32_t uid, int want) {
+    if (uid == UID_ROOT)
+        return 1;
+    uint32_t bits = st->uid == uid ? (st->mode >> 6) & 7 : st->mode & 7;
+    return (bits & want) == (uint32_t)want;
 }
 
 int vfs_stat(const char *path, struct dirent *out) {
-    mutex_lock(&lock);
-    struct node *n = lookup(path, 0, 0);
-    if (n)
-        fill(n, out);
-    mutex_unlock(&lock);
-    return n ? 0 : -1;
+    const char *rel;
+    struct vfs_mount *m = find_mount(path, &rel);
+    if (!m)
+        return -ENOENT;
+    int r = m->ops->stat(m, rel, out);
+    if (r == 0 && strcmp(rel, "/") == 0 && strcmp(m->target, "/") != 0) {
+        const char *name = m->target;
+        for (const char *p = m->target; *p; p++)
+            if (*p == '/')
+                name = p + 1;
+        strncpy(out->name, name, sizeof out->name - 1);
+    }
+    return r;
 }
 
-int vfs_mkdir(const char *path) {
-    mutex_lock(&lock);
-    int r = -1;
-    struct node *parent;
-    char last[64];
-    if (!lookup(path, &parent, last) && parent) {
-        if (parent->disk) {
-            char dpath[PATH_MAX];
-            disk_path(parent, last, dpath);
-            if (fat_valid_name(last) && fat_mkdir(dpath) == 0) {
-                struct node *n = make_path(path, DT_DIR);
-                if (n)
-                    n->disk = 1;
-                r = n ? 0 : -1;
-            }
+int vfs_access(const char *path, uint32_t uid, int want) {
+    struct dirent st;
+    int r = vfs_stat(path, &st);
+    if (r)
+        return r;
+    return allowed(&st, uid, want) ? 0 : -EACCES;
+}
+
+static int check_parent(const char *path, uint32_t uid) {
+    char parent[PATH_MAX];
+    struct dirent st;
+    if (parent_path(path, parent) || vfs_stat(parent, &st))
+        return -ENOENT;
+    if (st.type != DT_DIR)
+        return -ENOTDIR;
+    return allowed(&st, uid, 2) ? 0 : -EACCES;
+}
+
+int vfs_open_as(const char *path, int flags, uint32_t uid, struct file **out) {
+    int write = (flags & (O_WRITE | O_CREATE | O_TRUNC | O_APPEND)) != 0;
+    struct dirent st;
+    int exists = vfs_stat(path, &st) == 0;
+    if (exists) {
+        if (st.type == DT_DIR)
+            return -EISDIR;
+        if (write && !allowed(&st, uid, 2))
+            return -EACCES;
+        if (!write && !allowed(&st, uid, 4))
+            return -EACCES;
+    } else {
+        if (!(flags & O_CREATE))
+            return -ENOENT;
+        int r = check_parent(path, uid);
+        if (r)
+            return r;
+    }
+    const char *rel;
+    struct vfs_mount *m = find_mount(path, &rel);
+    struct file *f = file_alloc();
+    if (!m || !f) {
+        file_free(f);
+        return -ENOMEM;
+    }
+    f->flags = flags;
+    int r = m->ops->open(m, rel, flags, uid, f);
+    if (r) {
+        file_free(f);
+        return r;
+    }
+    f->readable = !exists || allowed(&st, uid, 4);
+    f->writable = write;
+    f->mnt = m;
+    __atomic_add_fetch(&m->open_files, 1, __ATOMIC_SEQ_CST);
+    *out = f;
+    return 0;
+}
+
+struct file *vfs_open(const char *path, int flags) {
+    struct file *f = 0;
+    if (vfs_open_as(path, flags, UID_ROOT, &f))
+        return 0;
+    f->readable = 1;
+    f->writable = 1;
+    return f;
+}
+
+int vfs_readdir(const char *path, uint64_t index, struct dirent *out) {
+    const char *rel;
+    struct vfs_mount *m = find_mount(path, &rel);
+    return m ? m->ops->readdir(m, rel, index, out) : -ENOENT;
+}
+
+int vfs_mkdir(const char *path, uint32_t uid) {
+    struct dirent st;
+    if (vfs_stat(path, &st) == 0)
+        return -EEXIST;
+    int r = check_parent(path, uid);
+    if (r)
+        return r;
+    const char *rel;
+    struct vfs_mount *m = find_mount(path, &rel);
+    return m ? m->ops->mkdir(m, rel, uid) : -ENOENT;
+}
+
+static int is_mount_point(const char *path) {
+    for (int i = 0; i < MAX_MOUNTS; i++)
+        if (mounts[i].used && strcmp(mounts[i].target, path) == 0)
+            return 1;
+    return 0;
+}
+
+int vfs_unlink(const char *path, uint32_t uid) {
+    struct dirent st;
+    int r = vfs_stat(path, &st);
+    if (r)
+        return r;
+    if (is_mount_point(path))
+        return -EBUSY;
+    r = check_parent(path, uid);
+    if (r)
+        return r;
+    const char *rel;
+    struct vfs_mount *m = find_mount(path, &rel);
+    return m ? m->ops->unlink(m, rel) : -ENOENT;
+}
+
+int vfs_chmod(const char *path, uint32_t mode, uint32_t uid) {
+    struct dirent st;
+    int r = vfs_stat(path, &st);
+    if (r)
+        return r;
+    if (uid != UID_ROOT && st.uid != uid)
+        return -EPERM;
+    const char *rel;
+    struct vfs_mount *m = find_mount(path, &rel);
+    if (!m->ops->chmod)
+        return -EPERM;
+    return m->ops->chmod(m, rel, mode);
+}
+
+int vfs_mount(const char *source, const char *target, const char *type) {
+    struct dirent st;
+    if (strcmp(target, "/") != 0 && (vfs_stat(target, &st) || st.type != DT_DIR))
+        return -ENOTDIR;
+    mutex_lock(&mount_lock);
+    int r = 0;
+    struct vfs_mount *slot = 0;
+    for (int i = 0; i < MAX_MOUNTS; i++) {
+        if (mounts[i].used && strcmp(mounts[i].target, target) == 0)
+            r = -EBUSY;
+        if (!mounts[i].used && !slot)
+            slot = &mounts[i];
+    }
+    if (!r && !slot)
+        r = -ENOMEM;
+    if (!r) {
+        memset(slot, 0, sizeof *slot);
+        if (strcmp(type, "ramfs") == 0 || strcmp(type, "tmpfs") == 0) {
+            slot->ops = &ramfs_ops;
+            slot->fs = ramfs_create();
+            if (!slot->fs)
+                r = -ENOMEM;
+        } else if (strcmp(type, "fat32") == 0) {
+            if (strcmp(source, "/dev/vda") != 0)
+                r = -ENOENT;
+            else if (fat_mounted())
+                r = -EBUSY;
+            else if (fat_mount())
+                r = -EINVAL;
+            slot->ops = &fat32_ops;
         } else {
-            r = make_path(path, DT_DIR) ? 0 : -1;
+            r = -EINVAL;
         }
     }
-    mutex_unlock(&lock);
+    if (!r) {
+        slot->used = 1;
+        strncpy(slot->target, target, sizeof slot->target - 1);
+        strncpy(slot->source, source, sizeof slot->source - 1);
+        strncpy(slot->type, type, sizeof slot->type - 1);
+    }
+    mutex_unlock(&mount_lock);
     return r;
 }
 
-int vfs_unlink(const char *path) {
-    mutex_lock(&lock);
-    struct node *n = lookup(path, 0, 0);
-    int r = -1;
-    int ok = n && n != root && n != disk_root && n->type != DT_DEV && !n->children && n->opens == 0;
-    if (ok && n->disk) {
-        char dpath[PATH_MAX];
-        disk_path(n, 0, dpath);
-        ok = fat_remove(dpath) == 0;
+int vfs_umount(const char *target) {
+    if (strcmp(target, "/") == 0)
+        return -EBUSY;
+    mutex_lock(&mount_lock);
+    int r = -EINVAL;
+    for (int i = 0; i < MAX_MOUNTS; i++) {
+        struct vfs_mount *m = &mounts[i];
+        if (!m->used || strcmp(m->target, target) != 0)
+            continue;
+        uint64_t n = strlen(target);
+        int nested = 0;
+        for (int j = 0; j < MAX_MOUNTS; j++)
+            if (j != i && mounts[j].used && strncmp(mounts[j].target, target, n) == 0 && mounts[j].target[n] == '/')
+                nested = 1;
+        if (m->open_files || nested) {
+            r = -EBUSY;
+        } else {
+            if (m->ops->unmount)
+                m->ops->unmount(m);
+            m->used = 0;
+            r = 0;
+        }
     }
-    if (ok) {
-        struct node **pp = &n->parent->children;
-        while (*pp != n)
-            pp = &(*pp)->sibling;
-        *pp = n->sibling;
-        used_bytes -= n->cap;
-        kfree(n->data);
-        kfree(n);
-        r = 0;
-    }
-    mutex_unlock(&lock);
+    mutex_unlock(&mount_lock);
     return r;
 }
 
-int64_t vfs_read(struct file *f, void *buf, uint64_t n) {
-    return f->ops->read ? f->ops->read(f, buf, n) : -1;
-}
-
-int64_t vfs_write(struct file *f, const void *buf, uint64_t n) {
-    return f->ops->write ? f->ops->write(f, buf, n) : -1;
+int vfs_mount_info(int index, struct mount_info *out) {
+    int n = 0;
+    for (int i = 0; i < MAX_MOUNTS; i++) {
+        if (!mounts[i].used)
+            continue;
+        if (n++ == index) {
+            memset(out, 0, sizeof *out);
+            strncpy(out->source, mounts[i].source, sizeof out->source - 1);
+            strncpy(out->target, mounts[i].target, sizeof out->target - 1);
+            strncpy(out->type, mounts[i].type, sizeof out->type - 1);
+            return 1;
+        }
+    }
+    return 0;
 }
 
 uint64_t vfs_used_bytes(void) {
-    return used_bytes;
+    uint64_t total = 0;
+    for (int i = 0; i < MAX_MOUNTS; i++)
+        if (mounts[i].used && mounts[i].ops == &ramfs_ops)
+            total += mounts[i].ops->used_bytes(&mounts[i]);
+    return total;
+}
+
+void vfs_init(const void *initrd, uint64_t size) {
+    vfs_mount("none", "/", "ramfs");
+    void *root = mounts[0].fs;
+    static const struct { const char *path; uint32_t mode, uid; } dirs[] = {
+        { "/bin", 0755, UID_ROOT }, { "/boot", 0755, UID_ROOT }, { "/dev", 0755, UID_ROOT },
+        { "/etc", 0755, UID_ROOT }, { "/home", 0755, UID_ROOT }, { "/home/user", 0755, UID_USER },
+        { "/home/user/documents", 0755, UID_USER }, { "/tmp", 0777, UID_ROOT },
+        { "/disk", 0777, UID_ROOT },
+    };
+    for (unsigned i = 0; i < sizeof dirs / sizeof *dirs; i++)
+        ramfs_mknod(root, dirs[i].path, DT_DIR, dirs[i].mode, dirs[i].uid, 0, 0);
+    ramfs_mknod(root, "/dev/console", DT_DEV, 0666, UID_ROOT, dev_console_ops(), 0);
+    ramfs_mknod(root, "/dev/null", DT_DEV, 0666, UID_ROOT, dev_null_ops(), 0);
+    ramfs_mknod(root, "/dev/zero", DT_DEV, 0666, UID_ROOT, dev_zero_ops(), 0);
+
+    int count = initrd ? initramfs_load(initrd, size) : 0;
+    int files = 0;
+    for (int i = 0; i < count; i++) {
+        const struct tar_entry *e = initramfs_entry(i);
+        char path[PATH_MAX];
+        ksnprintf(path, sizeof path, "/%s", e->path);
+        if (e->type == DT_DIR) {
+            ramfs_mknod(root, path, DT_DIR, 0755, UID_ROOT, 0, 0);
+            continue;
+        }
+        uint32_t mode = strncmp(path, "/bin/", 5) == 0 ? 0755 : 0644;
+        if (ramfs_put(root, path, e->data, e->size, mode, UID_ROOT) == 0)
+            files++;
+    }
+    vfs_mount("tmpfs", "/tmp", "tmpfs");
+    kprintf("[OK] Filesystem: VFS, ramfs root with %d files, tmpfs at /tmp\n", files);
+}
+
+void vfs_mount_disk(void) {
+    if (!blk_present())
+        return;
+    ramfs_mknod(mounts[0].fs, "/dev/vda", DT_DEV, 0600, UID_ROOT, dev_disk_ops(), 0);
+    if (vfs_mount("/dev/vda", "/disk", "fat32") == 0)
+        kprintf("[OK] Mounted /dev/vda (fat32) at /disk\n");
 }

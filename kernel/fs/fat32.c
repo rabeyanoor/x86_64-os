@@ -310,6 +310,8 @@ static int list_fn(struct raw *e, const struct pos *p, void *ctx) {
     from_short(e->name, out.name);
     out.dir = (e->attr & ATTR_DIR) != 0;
     out.size = out.dir ? 0 : e->size;
+    out.date = e->mdate;
+    out.time = e->mtime;
     l->fn(&out, l->ctx);
     return 0;
 }
@@ -563,7 +565,224 @@ int fat_mount(void) {
 
     update_fsinfo();
     mounted = 1;
-    kprintf("[OK] FAT32 volume mounted at /disk (%lu MB, %lu MB free)\n",
-            fat_total_kb() / 1024, fat_free_kb() / 1024);
+
     return 0;
 }
+
+int fat_stat(const char *path, struct fat_entry *out) {
+    if (!mounted)
+        return -1;
+    mutex_lock(&lock);
+    uint32_t parent;
+    struct found f;
+    int r = lookup(path, &parent, &f);
+    if (r == 0) {
+        from_short(f.entry.name, out->name);
+        out->dir = (f.entry.attr & ATTR_DIR) != 0;
+        out->size = out->dir ? 0 : f.entry.size;
+        out->date = f.entry.mdate;
+        out->time = f.entry.mtime;
+    }
+    mutex_unlock(&lock);
+    return r;
+}
+
+void fat_unmount(void) {
+    mutex_lock(&lock);
+    mounted = 0;
+    kfree(fat);
+    kfree(cbuf);
+    fat = 0;
+    cbuf = 0;
+    mutex_unlock(&lock);
+}
+
+static uint32_t fat_time(uint16_t date, uint16_t time) {
+    if (!date)
+        return 0;
+    return time_from_date(1980 + (date >> 9), (date >> 5) & 15, date & 31,
+                          time >> 11, (time >> 5) & 63, (time & 31) * 2);
+}
+
+static void to_dirent(const struct fat_entry *e, struct dirent *d) {
+    memset(d, 0, sizeof *d);
+    strncpy(d->name, e->name, sizeof d->name - 1);
+    d->type = e->dir ? DT_DIR : DT_FILE;
+    d->size = e->size;
+    d->mode = 0777;
+    d->uid = UID_ROOT;
+    d->mtime = fat_time(e->date, e->time);
+}
+
+struct fatfile {
+    char path[PATH_MAX];
+    uint8_t *buf;
+    uint64_t size, cap;
+    int dirty;
+};
+
+static int fbuf_grow(struct fatfile *ff, uint64_t need) {
+    if (need <= ff->cap)
+        return 0;
+    uint64_t cap = ff->cap ? ff->cap : 512;
+    while (cap < need)
+        cap *= 2;
+    uint8_t *b = kmalloc(cap);
+    if (!b)
+        return -ENOMEM;
+    if (ff->buf) {
+        memcpy(b, ff->buf, ff->size);
+        kfree(ff->buf);
+    }
+    ff->buf = b;
+    ff->cap = cap;
+    return 0;
+}
+
+static int64_t ff_read(struct file *f, void *buf, uint64_t n) {
+    struct fatfile *ff = f->priv;
+    if (f->pos >= ff->size)
+        return 0;
+    if (n > ff->size - f->pos)
+        n = ff->size - f->pos;
+    memcpy(buf, ff->buf + f->pos, n);
+    f->pos += n;
+    return n;
+}
+
+static int64_t ff_write(struct file *f, const void *buf, uint64_t n) {
+    struct fatfile *ff = f->priv;
+    if (f->flags & O_APPEND)
+        f->pos = ff->size;
+    if (fbuf_grow(ff, f->pos + n))
+        return -ENOSPC;
+    if (f->pos > ff->size)
+        memset(ff->buf + ff->size, 0, f->pos - ff->size);
+    memcpy(ff->buf + f->pos, buf, n);
+    f->pos += n;
+    if (f->pos > ff->size)
+        ff->size = f->pos;
+    ff->dirty = 1;
+    return n;
+}
+
+static void ff_close(struct file *f) {
+    struct fatfile *ff = f->priv;
+    if (ff->dirty && fat_write(ff->path, ff->buf, ff->size))
+        kprintf("fat32: could not save %s\n", ff->path);
+    kfree(ff->buf);
+    kfree(ff);
+}
+
+static const struct file_ops fatfile_ops = { ff_read, ff_write, ff_close };
+
+static const char *base_name(const char *path) {
+    const char *b = path;
+    for (const char *p = path; *p; p++)
+        if (*p == '/')
+            b = p + 1;
+    return b;
+}
+
+static int v_open(struct vfs_mount *m, const char *path, int flags, uint32_t uid, struct file *f) {
+    (void)m;
+    (void)uid;
+    struct fat_entry e;
+    int exists = fat_stat(path, &e) == 0;
+    if (exists && e.dir)
+        return -EISDIR;
+    if (!exists) {
+        if (!(flags & O_CREATE))
+            return -ENOENT;
+        if (!fat_valid_name(base_name(path)))
+            return -EINVAL;
+        if (fat_write(path, 0, 0))
+            return -EIO;
+    }
+    struct fatfile *ff = kzalloc(sizeof *ff);
+    if (!ff)
+        return -ENOMEM;
+    strncpy(ff->path, path, sizeof ff->path - 1);
+    if (exists && !(flags & O_TRUNC) && e.size) {
+        if (fbuf_grow(ff, e.size) || fat_read(path, ff->buf, e.size) != (int64_t)e.size) {
+            kfree(ff->buf);
+            kfree(ff);
+            return -EIO;
+        }
+        ff->size = e.size;
+    }
+    if (exists && (flags & O_TRUNC))
+        ff->dirty = 1;
+    f->ops = &fatfile_ops;
+    f->priv = ff;
+    return 0;
+}
+
+static int v_stat(struct vfs_mount *m, const char *path, struct dirent *out) {
+    (void)m;
+    if (strcmp(path, "/") == 0) {
+        memset(out, 0, sizeof *out);
+        strcpy(out->name, "/");
+        out->type = DT_DIR;
+        out->mode = 0777;
+        return 0;
+    }
+    struct fat_entry e;
+    if (fat_stat(path, &e))
+        return -ENOENT;
+    to_dirent(&e, out);
+    return 0;
+}
+
+struct pick_ctx {
+    uint64_t want, seen;
+    struct dirent *out;
+    int found;
+};
+
+static void pick_fn(const struct fat_entry *e, void *ctx) {
+    struct pick_ctx *c = ctx;
+    if (c->seen++ == c->want) {
+        to_dirent(e, c->out);
+        c->found = 1;
+    }
+}
+
+static int v_readdir(struct vfs_mount *m, const char *path, uint64_t index, struct dirent *out) {
+    (void)m;
+    struct pick_ctx c = { index, 0, out, 0 };
+    if (fat_list(path, pick_fn, &c))
+        return -ENOENT;
+    return c.found;
+}
+
+static int v_mkdir(struct vfs_mount *m, const char *path, uint32_t uid) {
+    (void)m;
+    (void)uid;
+    if (!fat_valid_name(base_name(path)))
+        return -EINVAL;
+    return fat_mkdir(path) ? -EIO : 0;
+}
+
+static int v_unlink(struct vfs_mount *m, const char *path) {
+    (void)m;
+    struct fat_entry e;
+    if (fat_stat(path, &e))
+        return -ENOENT;
+    return fat_remove(path) ? (e.dir ? -ENOTEMPTY : -EIO) : 0;
+}
+
+static void v_unmount(struct vfs_mount *m) {
+    (void)m;
+    fat_unmount();
+}
+
+static uint64_t v_used(struct vfs_mount *m) {
+    (void)m;
+    return (fat_total_kb() - fat_free_kb()) * 1024;
+}
+
+const struct fs_ops fat32_ops = {
+    .open = v_open, .stat = v_stat, .readdir = v_readdir, .mkdir = v_mkdir,
+    .unlink = v_unlink, .chmod = 0, .unmount = v_unmount, .used_bytes = v_used,
+};
