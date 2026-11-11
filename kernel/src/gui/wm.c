@@ -22,6 +22,8 @@ static int mx, my;
 static uint8_t last_buttons;
 static struct window *dragging;
 static int drag_dx, drag_dy;
+static struct window *resizing;
+static int resize_mx, resize_my, resize_w, resize_h;
 static int last_second = -1;
 
 #define MENU_MAX 12
@@ -132,6 +134,9 @@ struct window *wm_create(const char *title, int x, int y, int w, int h) {
     win->w = w;
     win->h = h;
     win->visible = 1;
+    win->resizable = 1;
+    win->min_w = w < 200 ? w : 200;
+    win->min_h = h < 100 ? h : 100;
     wm_lock();
     if (window_count < MAX_WINDOWS)
         all[window_count++] = win;
@@ -173,6 +178,12 @@ static void draw_window(struct window *w) {
     if (w->draw)
         w->draw(w, &back, w->x, w->y + TITLE_H);
     gfx_noclip(&back);
+    if (w->resizable) {
+        int rx = w->x + w->w - 4, ry = w->y + TITLE_H + w->h - 4;
+        for (int a = 0; a < 3; a++)
+            for (int b = 0; a + b < 3; b++)
+                gfx_fill(&back, rx - 4 * a - 2, ry - 4 * b - 2, 2, 2, rgb(130, 140, 160));
+    }
     gfx_frame(&back, w->x - 1, w->y - 1, w->w + 2, w->h + TITLE_H + 2, rgb(20, 30, 50));
 }
 
@@ -291,8 +302,22 @@ void wm_mouse(int dx, int dy, uint8_t buttons) {
         if (dragging->y > back.h - TASKBAR_H - TITLE_H)
             dragging->y = back.h - TASKBAR_H - TITLE_H;
     }
+    if (resizing) {
+        int nw = resize_w + mx - resize_mx, nh = resize_h + my - resize_my;
+        int max_w = back.w - resizing->x, max_h = back.h - TASKBAR_H - TITLE_H - resizing->y;
+        if (nw > max_w) nw = max_w;
+        if (nh > max_h) nh = max_h;
+        if (nw < resizing->min_w) nw = resizing->min_w;
+        if (nh < resizing->min_h) nh = resizing->min_h;
+        if (nw != resizing->w || nh != resizing->h) {
+            resizing->w = nw;
+            resizing->h = nh;
+            if (resizing->resize)
+                resizing->resize(resizing);
+        }
+    }
     if (released)
-        dragging = 0;
+        dragging = resizing = 0;
     if (pressed && menu_open && menu_click()) {
         pressed = 0;
     } else if (pressed && my >= back.h - TASKBAR_H && mx < 100) {
@@ -312,6 +337,12 @@ void wm_mouse(int dx, int dy, uint8_t buttons) {
                 if (ly < TITLE_H && lx >= w->w - 20 && lx < w->w - 4) {
                     w->visible = 0;
                     focus = top_visible();
+                } else if (w->resizable && lx >= w->w - 14 && ly >= TITLE_H + w->h - 14) {
+                    resizing = w;
+                    resize_mx = mx;
+                    resize_my = my;
+                    resize_w = w->w;
+                    resize_h = w->h;
                 } else if (ly < TITLE_H) {
                     dragging = w;
                     drag_dx = lx;

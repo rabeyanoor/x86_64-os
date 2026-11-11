@@ -297,6 +297,7 @@ struct window *calc_create(int x, int y) {
     struct calc *c = kzalloc(sizeof *c);
     strcpy(c->display, "0");
     struct window *w = wm_create("Calculator", x, y, 224, 216);
+    w->resizable = 0;
     w->data = c;
     w->draw = calc_draw;
     w->click = calc_click;

@@ -70,6 +70,29 @@ static void term_key(struct window *w, int key) {
         tty_input((char)key);
 }
 
+static void term_resize(struct window *w) {
+    struct term *t = w->data;
+    int cols = (w->w - 8) / 8, rows = (w->h - 8) / 16;
+    if (cols < 1 || rows < 1 || (cols == t->cols && rows == t->rows))
+        return;
+    char *cells = kmalloc(cols * rows);
+    if (!cells)
+        return;
+    memset(cells, ' ', cols * rows);
+    int keep = t->cy + 1 < rows ? t->cy + 1 : rows;
+    int first = t->cy + 1 - keep;
+    int width = cols < t->cols ? cols : t->cols;
+    for (int r = 0; r < keep; r++)
+        memcpy(cells + r * cols, t->cells + (first + r) * t->cols, width);
+    kfree(t->cells);
+    t->cells = cells;
+    t->cols = cols;
+    t->rows = rows;
+    t->cy = keep - 1;
+    if (t->cx >= cols)
+        t->cx = cols - 1;
+}
+
 struct window *term_create(int x, int y, int cols, int rows) {
     struct term *t = kzalloc(sizeof *t);
     t->cols = cols;
@@ -80,6 +103,7 @@ struct window *term_create(int x, int y, int cols, int rows) {
     w->data = t;
     w->draw = term_draw;
     w->key = term_key;
+    w->resize = term_resize;
     main_term = t;
     return w;
 }

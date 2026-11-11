@@ -13,6 +13,8 @@ struct window {
     void (*draw)(struct window *win, struct surface *s, int x, int y);
     void (*key)(struct window *win, int key);
     void (*click)(struct window *win, int x, int y);
+    void (*resize)(struct window *win);
+    int resizable, min_w, min_h;
     void *data;
     struct window *above;
 };
