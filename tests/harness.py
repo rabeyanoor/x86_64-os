@@ -1,0 +1,151 @@
+import os
+import re
+import shutil
+import socket
+import subprocess
+import tempfile
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ISO = os.path.join(ROOT, "MiniOS.iso")
+QEMU = os.environ.get("QEMU", "qemu-system-x86_64")
+EXTRA = os.environ.get("QEMU_EXTRA", "").split()
+PROMPT = r"minios> "
+
+KEYS = {'"': 'shift-apostrophe', '&': 'shift-7', '+': 'shift-equal', '*': 'shift-8',
+        ' ': 'spc', '\n': 'ret', '/': 'slash', '-': 'minus', '.': 'dot', '%': 'shift-5',
+        '_': 'shift-minus', ',': 'comma', '=': 'equal', ':': 'shift-semicolon'}
+
+results = []
+
+
+def check(name, ok, detail=""):
+    results.append((name, bool(ok)))
+    print(("PASS  " if ok else "FAIL  ") + name + ("" if ok else "\n      " + str(detail)[-600:].replace("\n", "\n      ")))
+    return ok
+
+
+def make_disk(path):
+    if not shutil.which("mkfs.fat"):
+        return False
+    with open(path, "wb") as f:
+        f.truncate(64 * 1024 * 1024)
+    return subprocess.run(["mkfs.fat", "-F", "32", "-n", "MINIOS", path],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+
+class Machine:
+    def __init__(self, disk=None, network=False):
+        self.dir = tempfile.mkdtemp(prefix="minios-test-")
+        self.serial = os.path.join(self.dir, "serial.log")
+        self.sock_path = os.path.join(self.dir, "monitor.sock")
+        args = [QEMU, "-M", "q35", "-m", "512M", "-display", "none",
+                "-cdrom", ISO, "-boot", "d", "-no-reboot",
+                "-serial", "file:" + self.serial,
+                "-monitor", "unix:" + self.sock_path + ",server,nowait"]
+        if disk:
+            args += ["-drive", "file=%s,if=none,format=raw,id=disk0" % disk,
+                     "-device", "virtio-blk-pci,drive=disk0"]
+        if network:
+            args += ["-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0,romfile="]
+        else:
+            args += ["-nic", "none"]
+        self.proc = subprocess.Popen(args + EXTRA, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.mark = 0
+        self.mon = None
+        self.mouse = [0, 0]
+
+    def log(self):
+        try:
+            with open(self.serial, "rb") as f:
+                return f.read().decode("utf-8", "replace")
+        except FileNotFoundError:
+            return ""
+
+    def wait_for(self, pattern, timeout=20):
+        end = time.time() + timeout
+        while time.time() < end:
+            m = re.search(pattern, self.log()[self.mark:])
+            if m:
+                self.mark += m.end()
+                return m
+            if self.proc.poll() is not None:
+                break
+            time.sleep(0.1)
+        return None
+
+    def boot(self):
+        return self.wait_for(PROMPT, 90) is not None
+
+    def monitor(self, command, wait=0.03):
+        if self.mon is None:
+            self.mon = socket.socket(socket.AF_UNIX)
+            for _ in range(100):
+                try:
+                    self.mon.connect(self.sock_path)
+                    break
+                except OSError:
+                    time.sleep(0.1)
+            time.sleep(0.2)
+            self.mon.setblocking(False)
+        self.mon.sendall((command + "\n").encode())
+        time.sleep(wait)
+        try:
+            self.mon.recv(65536)
+        except BlockingIOError:
+            pass
+
+    def key(self, name, wait=0.05):
+        self.monitor("sendkey " + name, wait)
+
+    def type(self, text):
+        for ch in text:
+            if ch in KEYS:
+                key = KEYS[ch]
+            elif ch.isupper():
+                key = "shift-" + ch.lower()
+            else:
+                key = ch
+            self.key(key, 0.04)
+
+    def run(self, command, timeout=30):
+        start = self.mark
+        self.type(command + "\n")
+        if not self.wait_for(PROMPT, timeout):
+            return None
+        return self.log()[start:self.mark]
+
+    def output(self, command, timeout=30):
+        out = self.run(command, timeout)
+        return "" if out is None else out
+
+    def move_to(self, x, y):
+        if self.mouse == [0, 0]:
+            self.mouse = [640, 400]
+        while self.mouse != [x, y]:
+            dx = max(-60, min(60, x - self.mouse[0]))
+            dy = max(-60, min(60, y - self.mouse[1]))
+            self.monitor("mouse_move %d %d" % (dx, dy), 0.05)
+            self.mouse[0] += dx
+            self.mouse[1] += dy
+        time.sleep(0.2)
+
+    def click(self):
+        self.monitor("mouse_button 1", 0.08)
+        self.monitor("mouse_button 0", 0.3)
+
+    def double_click(self):
+        self.monitor("mouse_button 1", 0.05)
+        self.monitor("mouse_button 0", 0.08)
+        self.monitor("mouse_button 1", 0.05)
+        self.monitor("mouse_button 0", 1.0)
+
+    def screendump(self, path):
+        self.monitor("screendump " + path, 1.0)
+
+    def stop(self):
+        if self.mon:
+            self.mon.close()
+        self.proc.kill()
+        self.proc.wait()
+        shutil.rmtree(self.dir, ignore_errors=True)

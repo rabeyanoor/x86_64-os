@@ -1,0 +1,32 @@
+import re
+from harness import Machine, check
+
+
+def run():
+    m = Machine()
+    try:
+        if not check("memory: boot", m.boot()):
+            return
+        log = m.log()
+        check("memory: kernel heap self-test passes at boot", "[OK] Heap self-test" in log)
+        check("memory: physical memory is detected", re.search(r"\[OK\] Memory detected: \d+ MB free", log))
+        out = m.output("memtest", 120)
+        for name in ["allocate and free 1000 blocks", "no memory leak after 30 processes",
+                     "pages are allocated on first touch", "invalid access to address 0",
+                     "user write to kernel memory", "access past the heap end",
+                     "huge allocation fails cleanly", "sbrk refuses a 1 TB request"]:
+            check("memory: " + name, re.search(r"PASS  " + re.escape(name), out), out)
+        out = m.output("stress 50", 120)
+        leak = re.search(r"free (\d+) KB -> (\d+) KB", out)
+        check("memory: 50 processes do not leak physical memory",
+              leak is not None and leak.group(1) == leak.group(2), out)
+        out = m.output("meminfo")
+        check("memory: meminfo prints the spec fields",
+              all(k in out for k in ["Total RAM:", "Kernel Memory:", "Free Memory:", "Used Memory:",
+                                    "Paging: Enabled", "Virtual Memory: Active", "Heap Allocator: Ready"]), out)
+        out = m.output("crash")
+        check("memory: a page fault kills only the faulting process", "process killed" in out, out)
+        out = m.output("echo still alive")
+        check("memory: the system keeps running after the fault", "still alive" in out, out)
+    finally:
+        m.stop()
