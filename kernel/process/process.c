@@ -10,6 +10,7 @@
 #include <lib/string.h>
 #include <kernel/printk.h>
 #include <drivers/timer.h>
+#include <net/net.h>
 
 static struct process *procs;
 static int next_pid = 1;
@@ -277,6 +278,7 @@ void process_exit(int code) {
         vfs_close(p->fds[i]);
         p->fds[i] = 0;
     }
+    socket_close_owner(p->pid);
     sched_account_exit(thread_current());
     cli();
     p->cpu_ms = thread_current()->ticks * 1000 / PIT_HZ;

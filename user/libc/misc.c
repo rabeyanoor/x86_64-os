@@ -66,6 +66,10 @@ void format_time(uint32_t t, char *out, int size) {
              (int)(secs / 3600), (int)(secs / 60 % 60));
 }
 
+void format_ip(uint32_t ip, char *out) {
+    snprintf(out, 16, "%u.%u.%u.%u", ip >> 24, ip >> 16 & 255, ip >> 8 & 255, ip & 255);
+}
+
 char *strchr(const char *s, int c) {
     for (; *s; s++)
         if (*s == (char)c)

@@ -47,6 +47,16 @@ int schedinfo(struct sched_info *out);
 int schedset(int policy, uint64_t quantum_ms);
 int yield(void);
 int power(int what);
+int netinfo(struct net_info *out);
+int ping(uint32_t ip, int seq, int timeout_ms);
+int resolve(const char *name, uint32_t *ip);
+int socket(int type);
+int connect(int s, uint32_t ip, int port);
+int64_t send(int s, const void *buf, uint64_t len);
+int64_t recv(int s, void *buf, uint64_t len, int timeout_ms);
+int sockclose(int s);
+int arptable(int index, struct arp_info *out);
+void format_ip(uint32_t ip, char *out);
 int64_t syscall6(uint64_t n, uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e);
 
 const char *strerror(int err);

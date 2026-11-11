@@ -11,6 +11,7 @@
 #include <arch/power.h>
 #include <arch/cpu.h>
 #include <lib/string.h>
+#include <net/net.h>
 
 #define MAX_PROCS 64
 
@@ -366,7 +367,79 @@ static int64_t sys_power(struct syscall_frame *f) {
     return -EINVAL;
 }
 
+static int64_t sys_netinfo(struct syscall_frame *f) {
+    struct net_info n;
+    memset(&n, 0, sizeof n);
+    memcpy(n.mac, net_cfg.mac, 6);
+    n.up = (uint8_t)net_cfg.up;
+    n.dhcp = (uint8_t)net_cfg.dhcp;
+    n.ip = net_cfg.ip;
+    n.netmask = net_cfg.netmask;
+    n.gateway = net_cfg.gateway;
+    n.dns = net_cfg.dns;
+    n.rx_packets = net_cfg.rx_packets;
+    n.tx_packets = net_cfg.tx_packets;
+    n.rx_bytes = net_cfg.rx_bytes;
+    n.tx_bytes = net_cfg.tx_bytes;
+    n.dropped = net_cfg.dropped;
+    return copy_to_user(f->rdi, &n, sizeof n);
+}
+
+static int64_t sys_ping(struct syscall_frame *f) {
+    int timeout = f->rdx > 10000 ? 10000 : (int)f->rdx;
+    return icmp_ping((uint32_t)f->rdi, (uint16_t)f->rsi, timeout, 0);
+}
+
+static int64_t sys_resolve(struct syscall_frame *f) {
+    char name[128];
+    int r = user_string(f->rdi, name, sizeof name);
+    if (r)
+        return r;
+    uint32_t ip;
+    r = dns_resolve(name, &ip);
+    if (r)
+        return r;
+    return copy_to_user(f->rsi, &ip, sizeof ip);
+}
+
+static int64_t sys_socket(struct syscall_frame *f) {
+    return socket_create((int)f->rdi, cur()->pid);
+}
+
+static int64_t sys_connect(struct syscall_frame *f) {
+    return socket_connect_as((int)f->rdi, cur()->pid, (uint32_t)f->rsi, (uint16_t)f->rdx);
+}
+
+static int64_t sys_send(struct syscall_frame *f) {
+    if (!user_check(f->rsi, f->rdx, 0))
+        return -EFAULT;
+    return socket_send_as((int)f->rdi, cur()->pid, (const void *)f->rsi, f->rdx);
+}
+
+static int64_t sys_recv(struct syscall_frame *f) {
+    if (!user_check(f->rsi, f->rdx, 1))
+        return -EFAULT;
+    int timeout = f->r10 > 60000 ? 60000 : (int)f->r10;
+    return socket_recv_as((int)f->rdi, cur()->pid, (void *)f->rsi, f->rdx, timeout);
+}
+
+static int64_t sys_sockclose(struct syscall_frame *f) {
+    return socket_close_as((int)f->rdi, cur()->pid);
+}
+
+static int64_t sys_arptable(struct syscall_frame *f) {
+    struct arp_info a;
+    memset(&a, 0, sizeof a);
+    int r = arp_entry((int)f->rdi, &a.ip, a.mac);
+    if (r == 1 && copy_to_user(f->rsi, &a, sizeof a))
+        return -EFAULT;
+    return r;
+}
+
 const syscall_fn syscall_table[SYS_COUNT] = {
+    [SYS_NETINFO] = sys_netinfo, [SYS_PING] = sys_ping, [SYS_RESOLVE] = sys_resolve,
+    [SYS_SOCKET] = sys_socket, [SYS_CONNECT] = sys_connect, [SYS_SEND] = sys_send,
+    [SYS_RECV] = sys_recv, [SYS_SOCKCLOSE] = sys_sockclose, [SYS_ARPTABLE] = sys_arptable,
     [SYS_READ] = sys_read, [SYS_WRITE] = sys_write, [SYS_OPEN] = sys_open,
     [SYS_CLOSE] = sys_close, [SYS_EXIT] = sys_exit, [SYS_EXEC] = sys_exec,
     [SYS_WAIT] = sys_wait, [SYS_FORK] = sys_fork, [SYS_READDIR] = sys_readdir,

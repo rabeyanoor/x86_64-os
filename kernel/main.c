@@ -11,6 +11,7 @@
 #include <drivers/pci.h>
 #include <drivers/virtio_blk.h>
 #include <fs/fat32.h>
+#include <net/net.h>
 #include <arch/gdt.h>
 #include <arch/idt.h>
 #include <arch/pic.h>
@@ -105,6 +106,7 @@ void kmain(void) {
 
     pci_scan();
     blk_init();
+    net_init();
     tty_init();
     syscall_init();
     vfs_init(bi->initrd, bi->initrd_size);
