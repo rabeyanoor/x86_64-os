@@ -3,6 +3,7 @@
 #include <arch/x86_64/pic.h>
 #include <arch/x86_64/io.h>
 #include <lib/kprintf.h>
+#include <gui/console.h>
 #include <proc/process.h>
 
 struct idt_entry {
@@ -67,6 +68,7 @@ static void exception(struct regs *r) {
         kprintf(": process killed\n");
         process_exit(-1);
     }
+    console_hook = 0;
     kprintf("\n\n!!! CPU EXCEPTION %lu: %s (error code 0x%lx)\n",
             r->vector, exception_names[r->vector], r->error);
     if (r->vector == 14) {

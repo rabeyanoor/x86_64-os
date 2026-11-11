@@ -6,6 +6,8 @@
 
 static uint64_t cols, rows, cx, cy;
 static const uint64_t top = FONT_H;
+
+void (*console_hook)(char c);
 static uint32_t fg_color, bg_color;
 
 void console_init(uint32_t fg, uint32_t bg) {
@@ -72,6 +74,10 @@ static void put(char c) {
 }
 
 void console_putc(char c) {
+    if (console_hook) {
+        console_hook(c);
+        return;
+    }
     if (cols == 0)
         return;
     cursor_hide();

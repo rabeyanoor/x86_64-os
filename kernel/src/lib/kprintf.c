@@ -136,6 +136,7 @@ int ksnprintf(char *buf, size_t size, const char *fmt, ...) {
 
 void panic(const char *fmt, ...) {
     cli();
+    console_hook = 0;
     kprintf("\n*** KERNEL PANIC: ");
     va_list ap;
     va_start(ap, fmt);
