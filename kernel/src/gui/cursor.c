@@ -1,5 +1,6 @@
 #include <gui/cursor.h>
 #include <gui/fb.h>
+#include <arch/x86_64/io.h>
 
 #define CW 11
 #define CH 16
@@ -24,6 +25,7 @@ static const char *shape[CH] = {
 };
 
 static int64_t cx, cy;
+static int active, hidden;
 static uint32_t saved[CH][CW];
 
 static void save_and_draw(void) {
@@ -54,22 +56,39 @@ static void restore(void) {
 void cursor_init(int64_t x, int64_t y) {
     cx = x;
     cy = y;
+    hidden = 0;
+    active = 1;
     save_and_draw();
 }
 
 void cursor_move(int64_t dx, int64_t dy) {
-    restore();
+    uint64_t flags = irq_save();
+    if (active && !hidden)
+        restore();
     cx += dx;
     cy += dy;
     if (cx < 0) cx = 0;
     if (cy < 0) cy = 0;
     if (cx >= (int64_t)fb.width) cx = fb.width - 1;
     if (cy >= (int64_t)fb.height) cy = fb.height - 1;
-    save_and_draw();
+    if (active && !hidden)
+        save_and_draw();
+    irq_restore(flags);
 }
 
 int64_t cursor_x(void) { return cx; }
 int64_t cursor_y(void) { return cy; }
 
-void cursor_hide(void) { restore(); }
-void cursor_show(void) { save_and_draw(); }
+void cursor_hide(void) {
+    uint64_t flags = irq_save();
+    if (active && hidden++ == 0)
+        restore();
+    irq_restore(flags);
+}
+
+void cursor_show(void) {
+    uint64_t flags = irq_save();
+    if (active && hidden > 0 && --hidden == 0)
+        save_and_draw();
+    irq_restore(flags);
+}

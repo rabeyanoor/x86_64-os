@@ -1,16 +1,18 @@
 #include <gui/console.h>
 #include <gui/fb.h>
 #include <gui/font.h>
+#include <gui/cursor.h>
 #include <lib/string.h>
 
 static uint64_t cols, rows, cx, cy;
+static const uint64_t top = FONT_H;
 static uint32_t fg_color, bg_color;
 
 void console_init(uint32_t fg, uint32_t bg) {
     fg_color = fg;
     bg_color = bg;
     cols = fb.width / FONT_W;
-    rows = fb.height / FONT_H;
+    rows = fb.height / FONT_H - 1;
     cx = cy = 0;
     fb_fill_rect(0, 0, fb.width, fb.height, bg);
 }
@@ -32,15 +34,14 @@ void console_draw_char(int64_t x, int64_t y, char c, uint32_t fg, uint32_t bg) {
 
 static void scroll(void) {
     uint64_t line = fb.pitch * FONT_H;
+    volatile uint32_t *base = fb.addr + top * fb.pitch;
     for (uint64_t i = 0; i < (rows - 1) * line; i++)
-        fb.addr[i] = fb.addr[i + line];
-    fb_fill_rect(0, (rows - 1) * FONT_H, fb.width, FONT_H, bg_color);
+        base[i] = base[i + line];
+    fb_fill_rect(0, top + (rows - 1) * FONT_H, fb.width, FONT_H, bg_color);
     cy = rows - 1;
 }
 
-void console_putc(char c) {
-    if (cols == 0)
-        return;
+static void put(char c) {
     switch (c) {
     case '\n':
         cx = 0;
@@ -55,11 +56,11 @@ void console_putc(char c) {
     case '\b':
         if (cx > 0) {
             cx--;
-            console_draw_char(cx * FONT_W, cy * FONT_H, ' ', fg_color, bg_color);
+            console_draw_char(cx * FONT_W, top + cy * FONT_H, ' ', fg_color, bg_color);
         }
         return;
     default:
-        console_draw_char(cx * FONT_W, cy * FONT_H, c, fg_color, bg_color);
+        console_draw_char(cx * FONT_W, top + cy * FONT_H, c, fg_color, bg_color);
         cx++;
     }
     if (cx >= cols) {
@@ -68,6 +69,14 @@ void console_putc(char c) {
     }
     if (cy >= rows)
         scroll();
+}
+
+void console_putc(char c) {
+    if (cols == 0)
+        return;
+    cursor_hide();
+    put(c);
+    cursor_show();
 }
 
 void console_write(const char *s) {

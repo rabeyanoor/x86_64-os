@@ -58,39 +58,39 @@ static volatile uint64_t limine_requests_start_marker[] = LIMINE_REQUESTS_START_
 __attribute__((used, section(".limine_requests_end")))
 static volatile uint64_t limine_requests_end_marker[] = LIMINE_REQUESTS_END_MARKER;
 
-static void draw_status(const char *text, uint64_t row) {
-    uint64_t len = 0;
-    while (text[len])
-        len++;
-    int64_t x = fb.width - (len + 1) * FONT_W;
-    for (uint64_t i = 0; i < len; i++)
-        console_draw_char(x + i * FONT_W, row * FONT_H, text[i],
-                          fb_rgb(255, 220, 120), fb_rgb(0x1E, 0x3A, 0x5F));
+static volatile uint64_t worker_count[3];
+
+static void draw_status(void) {
+    char text[96];
+    int len = ksnprintf(text, sizeof text, " x86_64-os   uptime %lu s   thread 1: %lu   thread 2: %lu ",
+                        uptime_ms() / 1000, worker_count[1], worker_count[2]);
+    uint32_t fg = fb_rgb(0x1E, 0x3A, 0x5F), bg = fb_rgb(255, 220, 120);
+    uint64_t flags = irq_save();
+    cursor_hide();
+    fb_fill_rect(0, 0, fb.width, FONT_H, bg);
+    for (int i = 0; i < len; i++)
+        console_draw_char(i * FONT_W, 0, text[i], fg, bg);
+    cursor_show();
+    irq_restore(flags);
 }
 
 static mutex_t counter_lock;
-static uint64_t shared_counter;
 
 static void worker(void *arg) {
     uint64_t n = (uint64_t)arg;
-    char buf[48];
-    for (uint64_t i = 0; ; i++) {
+    for (;;) {
         mutex_lock(&counter_lock);
-        shared_counter++;
+        worker_count[n]++;
         mutex_unlock(&counter_lock);
-        ksnprintf(buf, sizeof buf, "thread %lu: %6lu", n, i);
-        draw_status(buf, 1 + n);
         sleep(n == 1 ? 100 : 250);
     }
 }
 
 static void clock_thread(void *arg) {
     (void)arg;
-    char buf[32];
     for (;;) {
-        ksnprintf(buf, sizeof buf, "uptime %lu s", uptime_ms() / 1000);
-        draw_status(buf, 0);
-        sleep(1000);
+        draw_status();
+        sleep(250);
     }
 }
 
