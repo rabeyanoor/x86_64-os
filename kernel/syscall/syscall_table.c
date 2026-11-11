@@ -14,6 +14,7 @@
 #include <net/net.h>
 #include <gui/window_manager.h>
 #include <gui/notification.h>
+#include <sync/umutex.h>
 
 #define MAX_PROCS 64
 
@@ -481,7 +482,33 @@ static int64_t sys_notify(struct syscall_frame *f) {
     return r;
 }
 
+static int64_t sys_mutex_create(struct syscall_frame *f) { (void)f; return umutex_create(); }
+static int64_t sys_mutex_lock(struct syscall_frame *f) { return umutex_lock((int)f->rdi); }
+static int64_t sys_mutex_unlock(struct syscall_frame *f) { return umutex_unlock((int)f->rdi); }
+static int64_t sys_mutex_destroy(struct syscall_frame *f) { return umutex_destroy((int)f->rdi); }
+
+static int64_t sys_thread_create(struct syscall_frame *f) {
+    return process_thread_create(f->rdi, f->rsi, f->rdx, f->r10);
+}
+
+static int64_t sys_thread_exit(struct syscall_frame *f) {
+    process_thread_exit((int)f->rdi);
+}
+
+static int64_t sys_thread_join(struct syscall_frame *f) {
+    return process_thread_join((int)f->rdi);
+}
+
+static int64_t sys_gettid(struct syscall_frame *f) {
+    (void)f;
+    return thread_current()->tid;
+}
+
 const syscall_fn syscall_table[SYS_COUNT] = {
+    [SYS_MUTEX_CREATE] = sys_mutex_create, [SYS_MUTEX_LOCK] = sys_mutex_lock,
+    [SYS_MUTEX_UNLOCK] = sys_mutex_unlock, [SYS_MUTEX_DESTROY] = sys_mutex_destroy,
+    [SYS_THREAD_CREATE] = sys_thread_create, [SYS_THREAD_EXIT] = sys_thread_exit,
+    [SYS_THREAD_JOIN] = sys_thread_join, [SYS_GETTID] = sys_gettid,
     [SYS_WIN_CREATE] = sys_win_create, [SYS_WIN_UPDATE] = sys_win_update,
     [SYS_WIN_EVENT] = sys_win_event, [SYS_NOTIFY] = sys_notify,
     [SYS_NETINFO] = sys_netinfo, [SYS_PING] = sys_ping, [SYS_RESOLVE] = sys_resolve,

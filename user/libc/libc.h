@@ -57,6 +57,14 @@ int64_t recv(int s, void *buf, uint64_t len, int timeout_ms);
 int sockclose(int s);
 int arptable(int index, struct arp_info *out);
 void format_ip(uint32_t ip, char *out);
+int mutex_create(void);
+int mutex_lock(int m);
+int mutex_unlock(int m);
+int mutex_destroy(int m);
+int thread_create(int (*fn)(void *), void *arg);
+__attribute__((noreturn)) void thread_exit(int code);
+int thread_join(int tid);
+int gettid(void);
 int64_t syscall6(uint64_t n, uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e);
 
 const char *strerror(int err);

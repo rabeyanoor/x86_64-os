@@ -73,6 +73,71 @@ int64_t recv(int s, void *buf, uint64_t len, int timeout_ms) {
     return r;
 }
 
+int mutex_create(void) { return sys(SYS_MUTEX_CREATE, 0, 0, 0); }
+int mutex_lock(int m) { return sys(SYS_MUTEX_LOCK, m, 0, 0); }
+int mutex_unlock(int m) { return sys(SYS_MUTEX_UNLOCK, m, 0, 0); }
+int mutex_destroy(int m) { return sys(SYS_MUTEX_DESTROY, m, 0, 0); }
+int gettid(void) { return sys(SYS_GETTID, 0, 0, 0); }
+
+void thread_exit(int code) {
+    sys(SYS_THREAD_EXIT, code, 0, 0);
+    for (;;)
+        ;
+}
+
+#define THREAD_STACK (64 * 1024)
+#define MAX_THREADS 8
+
+static struct {
+    int tid;
+    void *stack;
+} stacks[MAX_THREADS];
+
+static void thread_entry(int (*fn)(void *), void *arg) {
+    thread_exit(fn(arg));
+}
+
+int thread_create(int (*fn)(void *), void *arg) {
+    int slot = -1;
+    for (int i = 0; i < MAX_THREADS; i++)
+        if (!stacks[i].stack)
+            slot = slot < 0 ? i : slot;
+    if (slot < 0) {
+        errno = ENOMEM;
+        return -1;
+    }
+    char *stack = malloc(THREAD_STACK);
+    if (!stack) {
+        errno = ENOMEM;
+        return -1;
+    }
+    int64_t r = syscall6(SYS_THREAD_CREATE, (uint64_t)thread_entry, (uint64_t)(stack + THREAD_STACK),
+                         (uint64_t)fn, (uint64_t)arg, 0);
+    if (r < 0) {
+        free(stack);
+        errno = (int)-r;
+        return -1;
+    }
+    stacks[slot].tid = (int)r;
+    stacks[slot].stack = stack;
+    return (int)r;
+}
+
+int thread_join(int tid) {
+    int64_t r = syscall6(SYS_THREAD_JOIN, tid, 0, 0, 0, 0);
+    for (int i = 0; i < MAX_THREADS; i++) {
+        if (stacks[i].stack && stacks[i].tid == tid) {
+            free(stacks[i].stack);
+            stacks[i].stack = 0;
+        }
+    }
+    if (r < 0 && r > -4096) {
+        errno = (int)-r;
+        return -1;
+    }
+    return (int)r;
+}
+
 uint64_t free_kb(void) {
     struct mem_info m;
     return meminfo(&m) == 0 ? m.free_kb : 0;

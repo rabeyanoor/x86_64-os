@@ -12,6 +12,8 @@ enum {
     SYS_NETINFO, SYS_PING, SYS_RESOLVE, SYS_SOCKET, SYS_CONNECT, SYS_SEND, SYS_RECV,
     SYS_SOCKCLOSE, SYS_ARPTABLE,
     SYS_WIN_CREATE, SYS_WIN_UPDATE, SYS_WIN_EVENT, SYS_NOTIFY,
+    SYS_MUTEX_CREATE, SYS_MUTEX_LOCK, SYS_MUTEX_UNLOCK, SYS_MUTEX_DESTROY,
+    SYS_THREAD_CREATE, SYS_THREAD_EXIT, SYS_THREAD_JOIN, SYS_GETTID,
     SYS_COUNT
 };
 
@@ -37,6 +39,8 @@ enum {
 #define ETIMEDOUT  110
 #define ECONNREFUSED 111
 #define EHOSTUNREACH 113
+#define EDEADLK     35
+#define EINTR        4
 
 #define O_READ   0
 #define O_CREATE 1
@@ -70,6 +74,7 @@ struct proc_info {
     int uid;
     uint64_t cpu_ms;
     uint64_t mem_kb;
+    int threads;
 };
 
 struct mem_info {

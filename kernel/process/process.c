@@ -12,6 +12,7 @@
 #include <drivers/timer.h>
 #include <net/net.h>
 #include <gui/window_manager.h>
+#include <sync/umutex.h>
 
 static struct process *procs;
 static int next_pid = 1;
@@ -121,9 +122,100 @@ static void link_process(struct process *p, thread_fn fn) {
     p->pid = next_pid++;
     p->next = procs;
     procs = p;
+    p->next_tid = 2;
     p->thread = thread_create_ex(p->name, fn, p, p);
     p->thread->priority = p->priority;
+    p->thread->tid = 1;
     irq_restore(flags);
+}
+
+struct uthread_start {
+    uint64_t entry, rsp, arg0, arg1;
+};
+
+static void uthread_start(void *arg) {
+    struct uthread_start s = *(struct uthread_start *)arg;
+    kfree(arg);
+    enter_user(s.entry, s.rsp, s.arg0, s.arg1);
+}
+
+int process_thread_create(uint64_t entry, uint64_t stack_top, uint64_t arg0, uint64_t arg1) {
+    struct process *p = process_current();
+    if (!p || entry >= USER_TOP || stack_top >= USER_TOP || stack_top < 4096)
+        return -EINVAL;
+    struct uthread_start *s = kmalloc(sizeof *s);
+    if (!s)
+        return -ENOMEM;
+    s->entry = entry;
+    s->rsp = (stack_top & ~0xFUL) - 8;
+    s->arg0 = arg0;
+    s->arg1 = arg1;
+    uint64_t flags = irq_save();
+    int slot = -1;
+    for (int i = 0; i < MAX_UTHREADS; i++)
+        if (!p->uthreads[i].thread || p->uthreads[i].done == 2)
+            slot = slot < 0 ? i : slot;
+    if (slot < 0) {
+        irq_restore(flags);
+        kfree(s);
+        return -ENOMEM;
+    }
+    struct uthread *u = &p->uthreads[slot];
+    u->tid = p->next_tid++;
+    u->done = 0;
+    u->code = 0;
+    u->thread = thread_create_ex(p->name, uthread_start, s, p);
+    u->thread->priority = p->priority;
+    u->thread->tid = u->tid;
+    irq_restore(flags);
+    return u->tid;
+}
+
+static struct uthread *find_uthread(struct process *p, struct thread *t) {
+    for (int i = 0; i < MAX_UTHREADS; i++)
+        if (p->uthreads[i].thread == t && p->uthreads[i].done == 0)
+            return &p->uthreads[i];
+    return 0;
+}
+
+int process_threads(struct process *p) {
+    int n = p->exited ? 0 : 1;
+    for (int i = 0; i < MAX_UTHREADS; i++)
+        n += p->uthreads[i].thread && p->uthreads[i].done == 0;
+    return n;
+}
+
+void process_thread_exit(int code) {
+    struct process *p = process_current();
+    struct uthread *u = p ? find_uthread(p, thread_current()) : 0;
+    if (!u)
+        process_exit(code);
+    umutex_release_thread(thread_current());
+    cli();
+    u->code = code;
+    u->done = 1;
+    thread_current()->proc = 0;
+    vmm_switch(vmm_kernel_pml4());
+    thread_exit();
+}
+
+int process_thread_join(int tid) {
+    struct process *p = process_current();
+    for (;;) {
+        struct uthread *u = 0;
+        for (int i = 0; i < MAX_UTHREADS; i++)
+            if (p->uthreads[i].thread && p->uthreads[i].tid == tid && p->uthreads[i].done != 2)
+                u = &p->uthreads[i];
+        if (!u || tid == thread_current()->tid)
+            return -ESRCH;
+        if (u->done == 1) {
+            u->done = 2;
+            return u->code;
+        }
+        if (p->killed)
+            return -EINTR;
+        sleep(1);
+    }
 }
 
 int process_spawn(const char *path, int argc, const char *const *argv) {
@@ -279,6 +371,33 @@ void process_exit(int code) {
     struct process *p = process_current();
     if (!p)
         thread_exit();
+    if (thread_current() != p->thread) {
+        if (!p->killed) {
+            p->kill_code = code;
+            p->killed = 1;
+            if (p->thread)
+                thread_wake(p->thread);
+        }
+        process_thread_exit(code);
+    }
+    if (p->kill_code && code == -9)
+        code = p->kill_code;
+    for (int i = 0; i < MAX_UTHREADS; i++) {
+        struct uthread *u = &p->uthreads[i];
+        if (u->thread && u->done == 0) {
+            p->killed = 1;
+            thread_wake(u->thread);
+        }
+    }
+    for (;;) {
+        int running = 0;
+        for (int i = 0; i < MAX_UTHREADS; i++)
+            running += p->uthreads[i].thread && p->uthreads[i].done == 0;
+        if (!running)
+            break;
+        sleep(1);
+    }
+    umutex_release_thread(thread_current());
     for (int i = 0; i < MAX_FDS; i++) {
         vfs_close(p->fds[i]);
         p->fds[i] = 0;
@@ -326,6 +445,7 @@ int process_list(struct proc_info *out, int max) {
             out[n].state = (int)p->thread->state;
             out[n].cpu_ms = p->thread->ticks * 1000 / PIT_HZ;
             out[n].mem_kb = vmm_user_pages(p->pml4) * PAGE_SIZE / 1024;
+            out[n].threads = process_threads(p);
         }
         n++;
     }

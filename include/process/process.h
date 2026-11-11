@@ -10,6 +10,14 @@
 #define STACK_TOP    0x00007FFFFFFFE000UL
 #define STACK_MAX    (1024 * 1024)
 #define STACK_EAGER  4
+#define MAX_UTHREADS 8
+
+struct uthread {
+    struct thread *thread;
+    int tid;
+    int done;
+    int code;
+};
 
 struct process {
     int pid;
@@ -29,6 +37,9 @@ struct process {
     semaphore_t child_exit;
     struct thread *thread;
     struct syscall_frame *fork_frame;
+    struct uthread uthreads[MAX_UTHREADS];
+    int next_tid;
+    int kill_code;
     struct process *next;
 };
 
@@ -44,3 +55,7 @@ int process_list(struct proc_info *out, int max);
 int process_kill(int pid, uint32_t uid);
 int process_set_priority(int pid, int priority, uint32_t uid);
 int process_count(void);
+int process_thread_create(uint64_t entry, uint64_t stack_top, uint64_t arg0, uint64_t arg1);
+__attribute__((noreturn)) void process_thread_exit(int code);
+int process_thread_join(int tid);
+int process_threads(struct process *p);

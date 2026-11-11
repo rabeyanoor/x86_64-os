@@ -24,6 +24,8 @@ const char *strerror(int err) {
     case ETIMEDOUT: return "timed out";
     case ECONNREFUSED: return "connection refused";
     case EHOSTUNREACH: return "host unreachable";
+    case EDEADLK: return "deadlock avoided";
+    case EINTR: return "interrupted";
     default: return "unknown error";
     }
 }
