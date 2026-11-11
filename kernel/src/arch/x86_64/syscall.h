@@ -8,7 +8,7 @@ struct syscall_frame {
     uint64_t r11, rcx, rsp;
 };
 
-#define KERNEL_VERSION "0.9.0"
+#define KERNEL_VERSION "1.0.0"
 
 struct sys_info {
     char version[16];
