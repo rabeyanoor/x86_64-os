@@ -26,3 +26,4 @@ struct input_event {
 
 void input_push(const struct input_event *ev);
 bool input_pop(struct input_event *ev);
+void input_wait(void);
