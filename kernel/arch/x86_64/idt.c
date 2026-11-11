@@ -5,6 +5,7 @@
 #include <kernel/printk.h>
 #include <gui/console.h>
 #include <process/process.h>
+#include <mm/page_fault.h>
 
 struct idt_entry {
     uint16_t offset_low;
@@ -60,13 +61,15 @@ void irq_register(uint8_t irq, irq_handler_t handler) {
 }
 
 static void exception(struct regs *r) {
+    if (r->vector == 14 && page_fault_handle(r, read_cr2()))
+        return;
     cli();
     if ((r->cs & 3) && process_current()) {
         kprintf("\n[%s] %s at rip %lx", process_current()->name, exception_names[r->vector], r->rip);
         if (r->vector == 14)
             kprintf(", address %lx", read_cr2());
         kprintf(": process killed\n");
-        process_exit(-1);
+        process_exit(-128 - (int)r->vector);
     }
     console_hook = 0;
     kprintf("\n\n!!! CPU EXCEPTION %lu: %s (error code 0x%lx)\n",
