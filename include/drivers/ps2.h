@@ -7,6 +7,7 @@
 #define PS2_CMD    0x64
 
 void ps2_wait_write(void);
+int ps2_present(void);
 void ps2_wait_read(void);
 void keyboard_init(void);
 void mouse_init(void);

@@ -90,8 +90,12 @@ static void keyboard_irq(struct regs *r) {
         input_push(&ev);
 }
 
+int ps2_present(void) {
+    return inb(PS2_STATUS) != 0xFF;
+}
+
 void keyboard_init(void) {
-    while (inb(PS2_STATUS) & 1)
+    for (int i = 0; i < 64 && (inb(PS2_STATUS) & 1); i++)
         inb(PS2_DATA);
     irq_register(1, keyboard_irq);
 }
