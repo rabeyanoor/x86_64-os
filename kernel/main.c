@@ -32,6 +32,9 @@
 #include <gui/window_manager.h>
 #include <gui/terminal.h>
 #include <gui/apps.h>
+#include <gui/launcher.h>
+#include <gui/settings.h>
+#include <gui/desktop.h>
 #include <arch/power.h>
 
 static volatile uint64_t worker_count[3];
@@ -47,16 +50,31 @@ static void worker(void *arg) {
     }
 }
 
-static struct window *win_term, *win_files, *win_sysinfo, *win_taskmgr, *win_calc, *win_editor;
-
-static void open_term(void) { wm_show(win_term); }
-static void open_files(void) { wm_show(win_files); }
-static void open_editor(void) { wm_show(win_editor); }
-static void open_calc(void) { wm_show(win_calc); }
-static void open_taskmgr(void) { wm_show(win_taskmgr); }
-static void open_sysinfo(void) { wm_show(win_sysinfo); }
-static void do_reboot(void) { power_reboot(); }
-static void do_shutdown(void) { power_shutdown(); }
+static void gui_init(void) {
+    settings_load();
+    settings_apply();
+    wm_init();
+    struct window *info = sysinfo_create(fb.width - 360, 40);
+    struct window *files = files_create(fb.width - 380, 200);
+    struct window *tasks = taskmgr_create(420, 120);
+    struct window *prefs = settings_create(400, 220);
+    struct window *term = term_create(140, 24, 80, 26);
+    wm_hide(info);
+    wm_hide(files);
+    wm_hide(tasks);
+    wm_hide(prefs);
+    wm_show(term);
+    app_register_window("Terminal", "terminal", term);
+    app_register_window("Files", "files", files);
+    app_register_program("Text Editor", "editor", "/bin/editor");
+    app_register_program("Calculator", "calculator", "/bin/calculator");
+    app_register_program("Monitor", "monitor", "/bin/monitor");
+    app_register_window("Task Manager", "taskmgr", tasks);
+    app_register_window("Settings", "settings", prefs);
+    app_register_window("System Info", "info", info);
+    desktop_redraw();
+    kprintf("[OK] Desktop: window manager, %d apps, theme %s\n", app_count(), theme_name(settings.theme));
+}
 
 void kmain(void) {
     if (boot_info_collect())
@@ -112,25 +130,7 @@ void kmain(void) {
     vfs_init(bi->initrd, bi->initrd_size);
     vfs_mount_disk();
 
-    wm_init();
-    win_sysinfo = sysinfo_create(fb.width - 300, 40);
-    win_files = files_create(fb.width - 330, 200);
-    win_taskmgr = taskmgr_create(380, 120);
-    win_calc = calc_create(700, 300);
-    win_editor = editor_create(300, 160, fat_mounted() ? "/disk/notes.txt" : "/home/user/notes.txt");
-    win_term = term_create(30, 30, 80, 26);
-    wm_hide(win_taskmgr);
-    wm_hide(win_calc);
-    wm_hide(win_editor);
-    wm_menu_add("Terminal", open_term);
-    wm_menu_add("Files", open_files);
-    wm_menu_add("Text Editor", open_editor);
-    wm_menu_add("Calculator", open_calc);
-    wm_menu_add("Task Manager", open_taskmgr);
-    wm_menu_add("System Info", open_sysinfo);
-    wm_menu_add("Reboot", do_reboot);
-    wm_menu_add("Shut down", do_shutdown);
-    kprintf("[OK] Window manager\n");
+    gui_init();
     console_hook = term_console_putc;
     wm_start();
 
