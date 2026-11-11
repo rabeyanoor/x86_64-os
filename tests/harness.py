@@ -90,8 +90,15 @@ class Machine:
         return sum(1 for b in body[::97] if b > 40) > 200
 
     def boot_entry(self, downs):
-        if not self.wait_for(r"safe mode", 30):
+        end = time.time() + 40
+        while time.time() < end:
+            plain = re.sub(r"\x1b\[[0-9;=?]*[A-Za-z]", "", self.log())
+            if "safe mode" in plain:
+                break
+            time.sleep(0.2)
+        else:
             return False
+        self.mark = len(self.log())
         time.sleep(0.3)
         for _ in range(downs):
             self.key("down", 0.2)
