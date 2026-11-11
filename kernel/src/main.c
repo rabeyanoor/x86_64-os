@@ -7,6 +7,7 @@
 #include <gui/fb.h>
 #include <gui/console.h>
 #include <lib/kprintf.h>
+#include <arch/x86_64/fpu.h>
 #include <arch/x86_64/gdt.h>
 #include <arch/x86_64/idt.h>
 #include <arch/x86_64/pic.h>
@@ -131,6 +132,7 @@ void kmain(void) {
     mouse_init();
     kprintf("[OK] PS/2 keyboard and mouse\n");
 
+    fpu_init();
     sched_init();
     thread_create("worker1", worker, (void *)1);
     thread_create("worker2", worker, (void *)2);

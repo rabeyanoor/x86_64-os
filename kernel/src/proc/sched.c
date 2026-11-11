@@ -9,6 +9,7 @@
 #include <mm/vmm.h>
 #include <proc/process.h>
 #include <arch/x86_64/syscall.h>
+#include <arch/x86_64/fpu.h>
 
 #define STACK_SIZE (16 * 1024)
 #define SLICE_TICKS 2
@@ -35,6 +36,7 @@ void sched_init(void) {
     t->id = next_id++;
     t->state = THREAD_RUNNING;
     strcpy(t->name, "kmain");
+    t->fpu = fpu_alloc_state();
     t->next = t;
     current = t;
     idle_thread = thread_create("idle", idle, 0);
@@ -49,7 +51,8 @@ struct thread *thread_create(const char *name, thread_fn fn, void *arg) {
 struct thread *thread_create_ex(const char *name, thread_fn fn, void *arg, struct process *proc) {
     struct thread *t = kzalloc(sizeof *t);
     t->stack = kmalloc(STACK_SIZE);
-    if (!t || !t->stack)
+    t->fpu = fpu_alloc_state();
+    if (!t || !t->stack || !t->fpu)
         panic("thread_create: out of memory");
     t->stack_top = ((uint64_t)t->stack + STACK_SIZE) & ~0xFULL;
     t->id = next_id++;
@@ -85,6 +88,7 @@ static void reap(void) {
             p = p->next;
         p->next = zombie->next;
         kfree(zombie->stack);
+        fpu_free_state(zombie->fpu);
         kfree(zombie);
         zombie = 0;
     }
@@ -128,6 +132,8 @@ void schedule(void) {
     }
     vmm_switch(next->proc ? next->proc->pml4 : vmm_kernel_pml4());
     switches++;
+    fpu_save(prev->fpu);
+    fpu_restore(next->fpu);
     switch_context(&prev->rsp, next->rsp);
     reap();
 }

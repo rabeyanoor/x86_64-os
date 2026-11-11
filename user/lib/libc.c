@@ -4,7 +4,7 @@ enum {
     SYS_READ, SYS_WRITE, SYS_OPEN, SYS_CLOSE, SYS_EXIT, SYS_EXEC, SYS_WAIT,
     SYS_READDIR, SYS_SLEEP, SYS_GETPID, SYS_SBRK, SYS_UPTIME, SYS_MEMINFO,
     SYS_MKDIR, SYS_UNLINK, SYS_CHDIR, SYS_GETCWD, SYS_STAT, SYS_PS, SYS_KILL,
-    SYS_POWER, SYS_SYSINFO,
+    SYS_POWER, SYS_SYSINFO, SYS_FORK,
 };
 
 static int64_t sys(uint64_t n, uint64_t a, uint64_t b, uint64_t c) {
@@ -34,6 +34,7 @@ int ps(struct proc_info *out, int max) { return sys(SYS_PS, (uint64_t)out, max, 
 int kill(int pid) { return sys(SYS_KILL, pid, 0, 0); }
 int power(int what) { return sys(SYS_POWER, what, 0, 0); }
 int sysinfo(struct sys_info *out) { return sys(SYS_SYSINFO, (uint64_t)out, 0, 0); }
+int fork(void) { return sys(SYS_FORK, 0, 0, 0); }
 
 void exit(int code) {
     sys(SYS_EXIT, code, 0, 0);
@@ -132,6 +133,55 @@ static void put_num(struct out *o, uint64_t v, int base, int neg, int width, cha
             put(o, ' ');
 }
 
+static void put_double(struct out *o, double v, int prec, int width, int left) {
+    char tmp[48];
+    int n = 0;
+    if (prec > 15)
+        prec = 15;
+    if (v < 0) {
+        tmp[n++] = '-';
+        v = -v;
+    }
+    double scale = 1;
+    for (int i = 0; i < prec; i++)
+        scale *= 10;
+    v += 0.5 / scale;
+    if (v >= 1e18) {
+        tmp[n++] = 'i';
+        tmp[n++] = 'n';
+        tmp[n++] = 'f';
+        prec = 0;
+    } else {
+        uint64_t whole = (uint64_t)v;
+        double frac = v - (double)whole;
+        char digits[24];
+        int d = 0;
+        do {
+            digits[d++] = '0' + whole % 10;
+            whole /= 10;
+        } while (whole);
+        while (d)
+            tmp[n++] = digits[--d];
+        if (prec) {
+            tmp[n++] = '.';
+            for (int i = 0; i < prec; i++) {
+                frac *= 10;
+                int digit = (int)frac;
+                tmp[n++] = '0' + digit;
+                frac -= digit;
+            }
+        }
+    }
+    if (!left)
+        for (int i = n; i < width; i++)
+            put(o, ' ');
+    for (int i = 0; i < n; i++)
+        put(o, tmp[i]);
+    if (left)
+        for (int i = n; i < width; i++)
+            put(o, ' ');
+}
+
 int vsnprintf(char *buf, size_t size, const char *fmt, va_list ap) {
     struct out o = { buf, size, 0 };
     for (; *fmt; fmt++) {
@@ -141,11 +191,17 @@ int vsnprintf(char *buf, size_t size, const char *fmt, va_list ap) {
         }
         fmt++;
         char pad = ' ';
-        int width = 0, left = 0, lng = 0;
+        int width = 0, left = 0, lng = 0, prec = 6;
         if (*fmt == '-') { left = 1; fmt++; }
         if (*fmt == '0') { pad = '0'; fmt++; }
         while (*fmt >= '0' && *fmt <= '9')
             width = width * 10 + (*fmt++ - '0');
+        if (*fmt == '.') {
+            prec = 0;
+            fmt++;
+            while (*fmt >= '0' && *fmt <= '9')
+                prec = prec * 10 + (*fmt++ - '0');
+        }
         while (*fmt == 'l') { lng = 1; fmt++; }
         switch (*fmt) {
         case 'd': {
@@ -158,6 +214,9 @@ int vsnprintf(char *buf, size_t size, const char *fmt, va_list ap) {
             break;
         case 'x':
             put_num(&o, lng ? va_arg(ap, uint64_t) : va_arg(ap, unsigned), 16, 0, width, pad, left);
+            break;
+        case 'f':
+            put_double(&o, va_arg(ap, double), prec, width, left);
             break;
         case 'c':
             put(&o, (char)va_arg(ap, int));

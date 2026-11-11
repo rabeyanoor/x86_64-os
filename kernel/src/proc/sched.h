@@ -18,6 +18,7 @@ struct thread {
     struct thread *wait_next;
     struct process *proc;
     uint64_t ticks;
+    void *fpu;
 };
 
 typedef void (*thread_fn)(void *arg);

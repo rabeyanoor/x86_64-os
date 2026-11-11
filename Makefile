@@ -25,7 +25,7 @@ OBJS := $(patsubst kernel/src/%,build/obj/%.o,$(SRCS))
 
 UCFLAGS := -O2 -std=gnu11 -Wall -Wextra -ffreestanding -fno-stack-protector \
            -fno-pic -fcf-protection=none -fno-tree-loop-distribute-patterns \
-           -mgeneral-regs-only -MMD -MP
+           -fno-math-errno -MMD -MP
 ULDFLAGS := -nostdlib -static -no-pie -Wl,--gc-sections -Wl,--build-id=none \
             -Wl,-z,noexecstack -T user/linker.ld
 ULIB := build/user/crt0.o build/user/libc.o
