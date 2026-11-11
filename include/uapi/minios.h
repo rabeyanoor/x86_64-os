@@ -1,0 +1,110 @@
+#pragma once
+
+#include <stdint.h>
+
+enum {
+    SYS_READ, SYS_WRITE, SYS_OPEN, SYS_CLOSE, SYS_EXIT, SYS_EXEC, SYS_WAIT, SYS_FORK,
+    SYS_READDIR, SYS_STAT, SYS_MKDIR, SYS_UNLINK, SYS_CHDIR, SYS_GETCWD, SYS_CHMOD,
+    SYS_MOUNT, SYS_UMOUNT, SYS_MOUNTS,
+    SYS_SLEEP, SYS_GETPID, SYS_GETPPID, SYS_GETUID, SYS_SETUID, SYS_EXECVE, SYS_SBRK, SYS_UPTIME,
+    SYS_MEMINFO, SYS_SYSINFO, SYS_PS, SYS_KILL, SYS_SETPRIORITY, SYS_SCHEDINFO,
+    SYS_SCHEDSET, SYS_YIELD, SYS_POWER,
+    SYS_NETINFO, SYS_PING, SYS_RESOLVE, SYS_SOCKET, SYS_CONNECT, SYS_SEND, SYS_RECV,
+    SYS_SOCKCLOSE, SYS_ARPTABLE,
+    SYS_WIN_CREATE, SYS_WIN_UPDATE, SYS_WIN_EVENT, SYS_NOTIFY, SYS_SETTINGS,
+    SYS_COUNT
+};
+
+#define EPERM        1
+#define ENOENT       2
+#define ESRCH        3
+#define EIO          5
+#define ENOEXEC      8
+#define EBADF        9
+#define ENOMEM      12
+#define EACCES      13
+#define EFAULT      14
+#define EBUSY       16
+#define EEXIST      17
+#define ENOTDIR     20
+#define EISDIR      21
+#define EINVAL      22
+#define EMFILE      24
+#define ENOSPC      28
+#define ENOSYS      38
+#define ENOTEMPTY   39
+#define ECHILD      10
+#define ETIMEDOUT  110
+#define ECONNREFUSED 111
+#define EHOSTUNREACH 113
+
+#define O_READ   0
+#define O_CREATE 1
+#define O_TRUNC  2
+#define O_APPEND 4
+#define O_WRITE  8
+
+#define DT_FILE 1
+#define DT_DIR  2
+#define DT_DEV  3
+
+#define UID_ROOT 0
+#define UID_USER 1000
+
+struct dirent {
+    char name[64];
+    uint64_t size;
+    uint32_t type;
+    uint32_t mode;
+    uint32_t uid;
+    uint32_t mtime;
+};
+
+enum { PROC_NEW, PROC_READY, PROC_RUNNING, PROC_BLOCKED, PROC_SLEEPING, PROC_TERMINATED };
+
+struct proc_info {
+    int pid, ppid;
+    char name[32];
+    int state;
+    int priority;
+    int uid;
+    uint64_t cpu_ms;
+    uint64_t mem_kb;
+};
+
+struct mem_info {
+    uint64_t total_kb, free_kb, used_kb, kernel_kb, heap_kb, user_kb, page_size;
+};
+
+struct sys_info {
+    char os_name[16];
+    char version[16];
+    char boot_mode[32];
+    char cpu[64];
+    uint64_t uptime_ms;
+    uint64_t total_kb, free_kb, heap_kb, fs_kb;
+    uint64_t processes;
+    uint64_t disk_total_kb, disk_free_kb;
+};
+
+enum { SCHED_FCFS, SCHED_SJF, SCHED_PRIORITY, SCHED_RR, SCHED_MLFQ };
+
+struct sched_info {
+    int policy;
+    char policy_name[16];
+    uint64_t quantum_ms;
+    uint64_t switches;
+    uint64_t threads;
+    uint64_t total_ticks;
+    uint64_t idle_ticks;
+    uint64_t completed;
+    uint64_t avg_wait_ms;
+    uint64_t avg_turnaround_ms;
+    uint64_t avg_response_ms;
+};
+
+struct mount_info {
+    char source[32];
+    char target[64];
+    char type[16];
+};
