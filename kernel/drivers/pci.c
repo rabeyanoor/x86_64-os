@@ -39,6 +39,7 @@ static int visit(int (*fn)(struct pci_device *, void *), void *ctx) {
                     .bus = bus, .slot = slot, .func = func,
                     .vendor = id & 0xFFFF, .device = id >> 16,
                     .class_code = cls >> 24, .subclass = (cls >> 16) & 0xFF,
+                    .prog_if = (cls >> 8) & 0xFF,
                 };
                 if (fn(&d, ctx))
                     return 1;
@@ -59,6 +60,27 @@ static int match(struct pci_device *d, void *ctx) {
         return 0;
     *c->out = *d;
     return 1;
+}
+
+struct class_ctx {
+    uint8_t cls, sub, prog_if;
+    int skip;
+    struct pci_device *out;
+};
+
+static int match_class(struct pci_device *d, void *ctx) {
+    struct class_ctx *c = ctx;
+    if (d->class_code != c->cls || d->subclass != c->sub || d->prog_if != c->prog_if)
+        return 0;
+    if (c->skip-- > 0)
+        return 0;
+    *c->out = *d;
+    return 1;
+}
+
+int pci_find_class(uint8_t cls, uint8_t sub, uint8_t prog_if, int skip, struct pci_device *out) {
+    struct class_ctx c = { cls, sub, prog_if, skip, out };
+    return visit(match_class, &c);
 }
 
 int pci_find(uint16_t vendor, uint16_t device, struct pci_device *out) {
