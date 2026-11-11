@@ -9,10 +9,14 @@
 #include <drivers/pit.h>
 #include <lib/string.h>
 #include <lib/kprintf.h>
+#include <arch/x86_64/io.h>
+#include <arch/x86_64/power.h>
 
 enum {
     SYS_READ, SYS_WRITE, SYS_OPEN, SYS_CLOSE, SYS_EXIT, SYS_EXEC, SYS_WAIT,
     SYS_READDIR, SYS_SLEEP, SYS_GETPID, SYS_SBRK, SYS_UPTIME, SYS_MEMINFO,
+    SYS_MKDIR, SYS_UNLINK, SYS_CHDIR, SYS_GETCWD, SYS_STAT, SYS_PS, SYS_KILL,
+    SYS_POWER, SYS_SYSINFO,
 };
 
 #define MSR_EFER   0xC0000080
@@ -40,7 +44,7 @@ void syscall_init(void) {
     wrmsr(MSR_STAR, ((uint64_t)GDT_KERNEL_DATA << 48) | ((uint64_t)GDT_KERNEL_CODE << 32));
     wrmsr(MSR_LSTAR, (uint64_t)syscall_entry);
     wrmsr(MSR_FMASK, 0x700);
-    kprintf("syscall: ready\n");
+    kprintf("[OK] System calls\n");
 }
 
 void syscall_set_kernel_stack(uint64_t rsp) {
@@ -119,8 +123,51 @@ static int64_t sys_sbrk(int64_t inc) {
     return old;
 }
 
+static int user_path(uint64_t addr, char *out) {
+    char tmp[PATH_MAX];
+    if (user_string(addr, tmp, sizeof tmp))
+        return -1;
+    return vfs_resolve(process_current()->cwd, tmp, out);
+}
+
+static int64_t sys_chdir(uint64_t upath) {
+    char path[PATH_MAX];
+    struct dirent st;
+    if (user_path(upath, path) || vfs_stat(path, &st) || st.type != DT_DIR)
+        return -1;
+    strcpy(process_current()->cwd, path);
+    return 0;
+}
+
+static int64_t sys_getcwd(uint64_t buf, uint64_t size) {
+    const char *cwd = process_current()->cwd;
+    uint64_t n = strlen(cwd) + 1;
+    if (n > size || !user_range(buf, n))
+        return -1;
+    memcpy((void *)buf, cwd, n);
+    return n - 1;
+}
+
+static int64_t sys_sysinfo(uint64_t buf) {
+    if (!user_range(buf, sizeof(struct sys_info)))
+        return -1;
+    struct sys_info info;
+    memset(&info, 0, sizeof info);
+    strcpy(info.version, KERNEL_VERSION);
+    info.uptime_ms = uptime_ms();
+    info.total_kb = pmm_total_pages() * PAGE_SIZE / 1024;
+    info.free_kb = pmm_free_pages() * PAGE_SIZE / 1024;
+    info.heap_kb = heap_used() / 1024;
+    info.fs_kb = vfs_used_bytes() / 1024;
+    sched_stats(&info.switches, &info.threads, &info.quantum_ms);
+    info.processes = process_count();
+    memcpy((void *)buf, &info, sizeof info);
+    return 0;
+}
+
 void syscall_dispatch(struct syscall_frame *f) {
     struct process *p = process_current();
+    char path[PATH_MAX];
     int64_t r = -1;
     switch (f->rax) {
     case SYS_READ: {
@@ -135,9 +182,8 @@ void syscall_dispatch(struct syscall_frame *f) {
             r = vfs_write(file, (const void *)f->rsi, f->rdx);
         break;
     }
-    case SYS_OPEN: {
-        char path[PATH_MAX];
-        if (user_string(f->rdi, path, sizeof path))
+    case SYS_OPEN:
+        if (user_path(f->rdi, path))
             break;
         for (int fd = 0; fd < MAX_FDS; fd++) {
             if (!p->fds[fd]) {
@@ -147,7 +193,6 @@ void syscall_dispatch(struct syscall_frame *f) {
             }
         }
         break;
-    }
     case SYS_CLOSE:
         if (get_fd(f->rdi)) {
             vfs_close(p->fds[f->rdi]);
@@ -163,13 +208,11 @@ void syscall_dispatch(struct syscall_frame *f) {
     case SYS_WAIT:
         r = process_wait((int)f->rdi);
         break;
-    case SYS_READDIR: {
-        char path[PATH_MAX];
-        if (user_string(f->rdi, path, sizeof path) || !user_range(f->rdx, sizeof(struct dirent)))
+    case SYS_READDIR:
+        if (user_path(f->rdi, path) || !user_range(f->rdx, sizeof(struct dirent)))
             break;
         r = vfs_readdir(path, f->rsi, (struct dirent *)f->rdx);
         break;
-    }
     case SYS_SLEEP:
         sleep(f->rdi);
         r = 0;
@@ -186,6 +229,42 @@ void syscall_dispatch(struct syscall_frame *f) {
     case SYS_MEMINFO:
         r = pmm_free_pages() * PAGE_SIZE / 1024;
         break;
+    case SYS_MKDIR:
+        if (!user_path(f->rdi, path))
+            r = vfs_mkdir(path);
+        break;
+    case SYS_UNLINK:
+        if (!user_path(f->rdi, path))
+            r = vfs_unlink(path);
+        break;
+    case SYS_CHDIR:
+        r = sys_chdir(f->rdi);
+        break;
+    case SYS_GETCWD:
+        r = sys_getcwd(f->rdi, f->rsi);
+        break;
+    case SYS_STAT:
+        if (!user_path(f->rdi, path) && user_range(f->rsi, sizeof(struct dirent)))
+            r = vfs_stat(path, (struct dirent *)f->rsi);
+        break;
+    case SYS_PS:
+        if (f->rsi <= 64 && user_range(f->rdi, f->rsi * sizeof(struct proc_info)))
+            r = process_list((struct proc_info *)f->rdi, f->rsi);
+        break;
+    case SYS_KILL:
+        r = process_kill((int)f->rdi);
+        break;
+    case SYS_POWER:
+        if (f->rdi == 0)
+            power_reboot();
+        else if (f->rdi == 1)
+            power_shutdown();
+        break;
+    case SYS_SYSINFO:
+        r = sys_sysinfo(f->rdi);
+        break;
     }
     f->rax = r;
+    if (p->killed)
+        process_exit(-9);
 }

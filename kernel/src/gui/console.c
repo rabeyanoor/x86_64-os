@@ -45,6 +45,10 @@ static void scroll(void) {
 
 static void put(char c) {
     switch (c) {
+    case '\f':
+        fb_fill_rect(0, top, fb.width, rows * FONT_H, bg_color);
+        cx = cy = 0;
+        return;
     case '\n':
         cx = 0;
         cy++;

@@ -214,7 +214,7 @@ void vfs_init(const void *initrd, uint64_t size) {
             files++;
         }
     }
-    kprintf("vfs: ramfs ready, %d files from the initrd\n", files);
+    kprintf("[OK] Filesystem: ramfs with %d files\n", files);
 }
 
 struct file *vfs_open(const char *path, int flags) {

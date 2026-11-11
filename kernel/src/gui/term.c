@@ -20,6 +20,10 @@ static void term_scroll(struct term *t) {
 
 static void term_put(struct term *t, char c) {
     switch (c) {
+    case '\f':
+        memset(t->cells, ' ', t->cols * t->rows);
+        t->cx = t->cy = 0;
+        return;
     case '\n':
         t->cx = 0;
         t->cy++;
