@@ -15,8 +15,13 @@ int main(int argc, char **argv) {
             continue;
         }
         int64_t n;
-        while ((n = read(fd, buf, sizeof buf)) > 0)
+        char last = '\n';
+        while ((n = read(fd, buf, sizeof buf)) > 0) {
             write(1, buf, n);
+            last = buf[n - 1];
+        }
+        if (last != '\n')
+            write(1, "\n", 1);
         close(fd);
     }
     return status;

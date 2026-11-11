@@ -19,7 +19,7 @@ static const char shifted[128] = {
     '*', 0, ' ',
 };
 
-static bool shift, caps, extended;
+static bool shift, caps, extended, ctrl;
 
 void ps2_wait_write(void) {
     for (int i = 0; i < 100000 && (inb(PS2_STATUS) & 2); i++)
@@ -53,6 +53,8 @@ static uint16_t translate(uint8_t code) {
     char c = shift ? shifted[code] : normal[code];
     if (caps && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')))
         c ^= 0x20;
+    if (ctrl && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')))
+        c &= 0x1F;
     return (uint8_t)c;
 }
 
@@ -68,6 +70,8 @@ static void keyboard_irq(struct regs *r) {
 
     if (!extended && (code == 0x2A || code == 0x36))
         shift = !released;
+    if (code == 0x1D)
+        ctrl = !released;
     if (!extended && code == 0x3A && !released)
         caps = !caps;
 
