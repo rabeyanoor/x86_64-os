@@ -55,45 +55,6 @@ int tarfs_load(const void *archive, uint64_t size) {
     return count;
 }
 
-const struct tar_entry *tarfs_find(const char *path) {
-    char want[100];
-    normalize(want, path, sizeof want);
-    for (int i = 0; i < count; i++)
-        if (strcmp(entries[i].path, want) == 0)
-            return &entries[i];
-    return 0;
-}
-
-int tarfs_list(const char *dir, uint64_t index, struct dirent *out) {
-    char want[100];
-    normalize(want, dir, sizeof want);
-    uint64_t wlen = strlen(want);
-    if (wlen) {
-        const struct tar_entry *d = tarfs_find(want);
-        if (!d || d->type != DT_DIR)
-            return -1;
-    }
-    uint64_t seen = 0;
-    for (int i = 0; i < count; i++) {
-        const char *p = entries[i].path;
-        if (wlen) {
-            if (strncmp(p, want, wlen) != 0 || p[wlen] != '/')
-                continue;
-            p += wlen + 1;
-        }
-        int nested = 0;
-        for (const char *c = p; *c; c++)
-            if (*c == '/')
-                nested = 1;
-        if (nested || !*p)
-            continue;
-        if (seen++ == index) {
-            strncpy(out->name, p, sizeof out->name - 1);
-            out->name[sizeof out->name - 1] = 0;
-            out->size = entries[i].size;
-            out->type = entries[i].type;
-            return 1;
-        }
-    }
-    return 0;
+const struct tar_entry *tarfs_entry(int i) {
+    return i >= 0 && i < count ? &entries[i] : 0;
 }

@@ -20,7 +20,6 @@ enum {
 #define MSR_LSTAR  0xC0000082
 #define MSR_FMASK  0xC0000084
 
-#define PATH_MAX 128
 #define MAX_ARGS 16
 
 extern void syscall_entry(void);
@@ -142,7 +141,7 @@ void syscall_dispatch(struct syscall_frame *f) {
             break;
         for (int fd = 0; fd < MAX_FDS; fd++) {
             if (!p->fds[fd]) {
-                p->fds[fd] = vfs_open(path);
+                p->fds[fd] = vfs_open(path, (int)f->rsi);
                 r = p->fds[fd] ? fd : -1;
                 break;
             }

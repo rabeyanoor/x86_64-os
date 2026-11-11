@@ -71,25 +71,29 @@ static int setup_stack(uint64_t *pml4, int argc, const char *const *argv, uint64
 int process_spawn(const char *path, int argc, const char *const *argv) {
     if (argc > MAX_ARGS)
         return -1;
-    struct file *f = vfs_open(path);
-    if (!f)
+    struct dirent st;
+    if (vfs_stat(path, &st) || st.type != DT_FILE || st.size == 0)
         return -1;
-    if (!f->data) {
+    struct file *f = vfs_open(path, O_READ);
+    uint8_t *image = kmalloc(st.size);
+    if (!f || !image || vfs_read(f, image, st.size) != (int64_t)st.size) {
         vfs_close(f);
+        kfree(image);
         return -1;
     }
+    vfs_close(f);
 
     struct process *p = kzalloc(sizeof *p);
     p->pml4 = vmm_new_space();
     if (!p->pml4) {
         kfree(p);
-        vfs_close(f);
+        kfree(image);
         return -1;
     }
     uint64_t entry, top, rsp, uargv;
-    int bad = elf_load(p->pml4, f->data, f->size, &entry, &top)
+    int bad = elf_load(p->pml4, image, st.size, &entry, &top)
            || setup_stack(p->pml4, argc, argv, &rsp, &uargv);
-    vfs_close(f);
+    kfree(image);
     if (bad) {
         vmm_free_space(p->pml4);
         kfree(p);
@@ -107,7 +111,7 @@ int process_spawn(const char *path, int argc, const char *const *argv) {
     p->argc = argc;
     p->argv = uargv;
     sem_init(&p->done, 0);
-    struct file *con = vfs_open("/dev/console");
+    struct file *con = vfs_open("/dev/console", O_READ);
     p->fds[0] = con;
     p->fds[1] = vfs_dup(con);
     p->fds[2] = vfs_dup(con);
