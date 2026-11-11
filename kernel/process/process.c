@@ -3,17 +3,13 @@
 #include <process/elf.h>
 #include <kernel/syscall.h>
 #include <arch/io.h>
+#include <arch/cpu.h>
 #include <mm/pmm.h>
 #include <mm/vmm.h>
 #include <mm/heap.h>
 #include <lib/string.h>
 #include <kernel/printk.h>
 #include <drivers/timer.h>
-#include <arch/cpu.h>
-
-#define STACK_TOP   0x00007FFFFFFFE000UL
-#define STACK_PAGES 16
-#define MAX_ARGS    16
 
 static struct process *procs;
 static int next_pid = 1;
@@ -21,6 +17,13 @@ static int next_pid = 1;
 struct process *process_current(void) {
     struct thread *t = thread_current();
     return t ? t->proc : 0;
+}
+
+struct process *process_find(int pid) {
+    for (struct process *p = procs; p; p = p->next)
+        if (p->pid == pid)
+            return p;
+    return 0;
 }
 
 static void user_start(void *arg) {
@@ -46,7 +49,7 @@ static int write_user(uint64_t *pml4, uint64_t va, const void *src, uint64_t n) 
 }
 
 static int setup_stack(uint64_t *pml4, int argc, const char *const *argv, uint64_t *rsp, uint64_t *argv_out) {
-    for (int i = 1; i <= STACK_PAGES; i++) {
+    for (int i = 1; i <= STACK_EAGER; i++) {
         uint64_t phys = pmm_alloc();
         if (!phys || !vmm_map_in(pml4, STACK_TOP - i * PAGE_SIZE, phys, PTE_USER | PTE_WRITE | PTE_NX))
             return -1;
@@ -71,65 +74,114 @@ static int setup_stack(uint64_t *pml4, int argc, const char *const *argv, uint64
     return 0;
 }
 
-int process_spawn(const char *path, int argc, const char *const *argv) {
+struct image {
+    uint64_t *pml4;
+    uint64_t entry, top, rsp, argv;
+};
+
+static int load_image(const char *path, int argc, const char *const *argv, struct image *img) {
     if (argc > MAX_ARGS)
-        return -1;
+        return -EINVAL;
     struct dirent st;
     if (vfs_stat(path, &st) || st.type != DT_FILE || st.size == 0)
-        return -1;
+        return -ENOENT;
+    struct process *cur = process_current();
+    if (cur && cur->uid != UID_ROOT && vfs_access(path, cur->uid, 1))
+        return -EACCES;
     struct file *f = vfs_open(path, O_READ);
-    uint8_t *image = kmalloc(st.size);
-    if (!f || !image || vfs_read(f, image, st.size) != (int64_t)st.size) {
-        vfs_close(f);
-        kfree(image);
-        return -1;
-    }
+    uint8_t *data = kmalloc(st.size);
+    int r = 0;
+    if (!f || !data || vfs_read(f, data, st.size) != (int64_t)st.size)
+        r = -EIO;
     vfs_close(f);
-
-    struct process *p = kzalloc(sizeof *p);
-    p->pml4 = vmm_new_space();
-    if (!p->pml4) {
-        kfree(p);
-        kfree(image);
-        return -1;
+    if (r == 0 && !(img->pml4 = vmm_new_space()))
+        r = -ENOMEM;
+    if (r == 0 && (elf_load(img->pml4, data, st.size, &img->entry, &img->top)
+                || setup_stack(img->pml4, argc, argv, &img->rsp, &img->argv))) {
+        vmm_free_space(img->pml4);
+        r = -ENOEXEC;
     }
-    uint64_t entry, top, rsp, uargv;
-    int bad = elf_load(p->pml4, image, st.size, &entry, &top)
-           || setup_stack(p->pml4, argc, argv, &rsp, &uargv);
-    kfree(image);
-    if (bad) {
-        vmm_free_space(p->pml4);
-        kfree(p);
-        return -1;
-    }
+    kfree(data);
+    return r;
+}
 
+static void set_name(struct process *p, const char *path) {
     const char *base = path;
     for (const char *c = path; *c; c++)
         if (*c == '/')
             base = c + 1;
+    memset(p->name, 0, sizeof p->name);
     strncpy(p->name, base, sizeof p->name - 1);
-    p->brk = top;
-    struct process *parent = process_current();
-    p->ppid = parent ? parent->pid : 0;
-    p->priority = 1;
-    strcpy(p->cwd, parent ? parent->cwd : "/home/user");
-    p->entry = entry;
-    p->user_rsp = rsp;
-    p->argc = argc;
-    p->argv = uargv;
-    sem_init(&p->done, 0);
-    struct file *con = vfs_open("/dev/console", O_READ);
-    p->fds[0] = con;
-    p->fds[1] = vfs_dup(con);
-    p->fds[2] = vfs_dup(con);
+}
 
+static void link_process(struct process *p, thread_fn fn) {
     uint64_t flags = irq_save();
     p->pid = next_pid++;
     p->next = procs;
     procs = p;
-    p->thread = thread_create_ex(p->name, user_start, p, p);
+    p->thread = thread_create_ex(p->name, fn, p, p);
+    p->thread->priority = p->priority;
     irq_restore(flags);
+}
+
+int process_spawn(const char *path, int argc, const char *const *argv) {
+    struct image img;
+    int r = load_image(path, argc, argv, &img);
+    if (r)
+        return r;
+    struct process *p = kzalloc(sizeof *p);
+    if (!p) {
+        vmm_free_space(img.pml4);
+        return -ENOMEM;
+    }
+    struct process *parent = process_current();
+    set_name(p, path);
+    p->pml4 = img.pml4;
+    p->heap_start = p->brk = (img.top + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
+    p->ppid = parent ? parent->pid : 0;
+    p->uid = parent ? parent->uid : UID_ROOT;
+    p->priority = parent ? parent->priority : 3;
+    strcpy(p->cwd, parent ? parent->cwd : "/");
+    p->entry = img.entry;
+    p->user_rsp = img.rsp;
+    p->argc = argc;
+    p->argv = img.argv;
+    sem_init(&p->child_exit, 0);
+    if (parent) {
+        for (int i = 0; i < 3; i++)
+            p->fds[i] = vfs_dup(parent->fds[i]);
+    } else {
+        struct file *con = vfs_open("/dev/console", O_READ);
+        p->fds[0] = con;
+        p->fds[1] = vfs_dup(con);
+        p->fds[2] = vfs_dup(con);
+    }
+    link_process(p, user_start);
     return p->pid;
+}
+
+int process_execve(struct syscall_frame *f, const char *path, int argc, const char *const *argv) {
+    struct process *p = process_current();
+    struct image img;
+    int r = load_image(path, argc, argv, &img);
+    if (r)
+        return r;
+    uint64_t *old = p->pml4;
+    uint64_t flags = irq_save();
+    p->pml4 = img.pml4;
+    vmm_switch(p->pml4);
+    irq_restore(flags);
+    vmm_free_space(old);
+    set_name(p, path);
+    memcpy(thread_current()->name, p->name, sizeof p->name);
+    p->heap_start = p->brk = (img.top + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
+    memset(f, 0, sizeof *f);
+    f->rcx = img.entry;
+    f->r11 = 0x202;
+    f->rsp = img.rsp;
+    f->rdi = argc;
+    f->rsi = img.argv;
+    return 0;
 }
 
 extern void fork_return(struct syscall_frame *f) __attribute__((noreturn));
@@ -147,51 +199,74 @@ int process_fork(struct syscall_frame *f) {
     struct process *parent = process_current();
     struct process *p = kzalloc(sizeof *p);
     if (!p)
-        return -1;
+        return -ENOMEM;
     p->fork_frame = kmalloc(sizeof *f);
     p->pml4 = p->fork_frame ? vmm_clone_space(parent->pml4) : 0;
     if (!p->pml4) {
         kfree(p->fork_frame);
         kfree(p);
-        return -1;
+        return -ENOMEM;
     }
     *p->fork_frame = *f;
     strcpy(p->name, parent->name);
     strcpy(p->cwd, parent->cwd);
+    p->heap_start = parent->heap_start;
     p->brk = parent->brk;
     p->ppid = parent->pid;
+    p->uid = parent->uid;
     p->priority = parent->priority;
     for (int i = 0; i < MAX_FDS; i++)
         p->fds[i] = vfs_dup(parent->fds[i]);
-    sem_init(&p->done, 0);
-
+    sem_init(&p->child_exit, 0);
     uint64_t flags = irq_save();
-    p->pid = next_pid++;
-    p->next = procs;
-    procs = p;
-    p->thread = thread_create_ex(p->name, fork_start, p, p);
+    link_process(p, fork_start);
     fpu_save(p->thread->fpu);
     irq_restore(flags);
     return p->pid;
 }
 
-int process_wait(int pid) {
-    struct process *p = procs;
-    while (p && p->pid != pid)
-        p = p->next;
-    if (!p)
-        return -1;
-    sem_wait(&p->done);
-    int code = p->exit_code;
-
-    uint64_t flags = irq_save();
+static void unlink_process(struct process *p) {
     struct process **pp = &procs;
     while (*pp != p)
         pp = &(*pp)->next;
     *pp = p->next;
-    irq_restore(flags);
-    kfree(p);
-    return code;
+}
+
+int process_wait(int pid, int *status, int nohang) {
+    struct process *me = process_current();
+    int mypid = me ? me->pid : 0;
+    for (;;) {
+        uint64_t flags = irq_save();
+        int have_child = 0;
+        struct process *done = 0;
+        for (struct process *p = procs; p; p = p->next) {
+            if (p->ppid != mypid || (pid > 0 && p->pid != pid))
+                continue;
+            have_child = 1;
+            if (p->exited) {
+                done = p;
+                break;
+            }
+        }
+        if (done)
+            unlink_process(done);
+        irq_restore(flags);
+        if (done) {
+            int id = done->pid;
+            if (status)
+                *status = done->exit_code;
+            kfree(done);
+            return id;
+        }
+        if (!have_child)
+            return -ECHILD;
+        if (nohang)
+            return 0;
+        if (me)
+            sem_wait(&me->child_exit);
+        else
+            sleep(10);
+    }
 }
 
 void process_exit(int code) {
@@ -202,14 +277,27 @@ void process_exit(int code) {
         vfs_close(p->fds[i]);
         p->fds[i] = 0;
     }
+    sched_account_exit(thread_current());
     cli();
+    p->cpu_ms = thread_current()->ticks * 1000 / PIT_HZ;
+    for (struct process *c = procs; c; c = c->next)
+        if (c->ppid == p->pid)
+            c->ppid = 1;
+    struct process *init = process_find(1);
+    if (init && init != p && process_find(p->ppid) == 0)
+        p->ppid = 1;
     thread_current()->proc = 0;
     vmm_switch(vmm_kernel_pml4());
     vmm_free_space(p->pml4);
     p->pml4 = 0;
     p->exit_code = code;
     p->exited = 1;
-    sem_post(&p->done);
+    p->thread = 0;
+    struct process *parent = process_find(p->ppid);
+    if (parent)
+        sem_post(&parent->child_exit);
+    if (init && init != parent)
+        sem_post(&init->child_exit);
     thread_exit();
 }
 
@@ -217,15 +305,20 @@ int process_list(struct proc_info *out, int max) {
     uint64_t flags = irq_save();
     int n = 0;
     for (struct process *p = procs; p && n < max; p = p->next) {
-        if (p->exited)
-            continue;
+        memset(&out[n], 0, sizeof out[n]);
         out[n].pid = p->pid;
         out[n].ppid = p->ppid;
         strncpy(out[n].name, p->name, sizeof out[n].name - 1);
-        out[n].name[sizeof out[n].name - 1] = 0;
-        out[n].state = p->thread ? p->thread->state : 0;
+        out[n].uid = p->uid;
         out[n].priority = p->priority;
-        out[n].cpu_ms = p->thread ? p->thread->ticks * (1000 / PIT_HZ) : 0;
+        if (p->exited || !p->thread) {
+            out[n].state = PROC_TERMINATED;
+            out[n].cpu_ms = p->cpu_ms;
+        } else {
+            out[n].state = (int)p->thread->state;
+            out[n].cpu_ms = p->thread->ticks * 1000 / PIT_HZ;
+            out[n].mem_kb = vmm_user_pages(p->pml4) * PAGE_SIZE / 1024;
+        }
         n++;
     }
     irq_restore(flags);
@@ -242,14 +335,39 @@ int process_count(void) {
     return n;
 }
 
-int process_kill(int pid) {
+int process_kill(int pid, uint32_t uid) {
     uint64_t flags = irq_save();
-    int r = -1;
-    for (struct process *p = procs; p; p = p->next) {
-        if (p->pid == pid && !p->exited) {
+    struct process *p = process_find(pid);
+    int r = -ESRCH;
+    if (p && !p->exited) {
+        if (uid != UID_ROOT && p->uid != uid) {
+            r = -EPERM;
+        } else if (pid == 1) {
+            r = -EPERM;
+        } else {
             p->killed = 1;
-            if (p->thread && p->thread->state == THREAD_SLEEPING)
-                p->thread->state = THREAD_READY;
+            if (p->thread)
+                thread_wake(p->thread);
+            r = 0;
+        }
+    }
+    irq_restore(flags);
+    return r;
+}
+
+int process_set_priority(int pid, int priority, uint32_t uid) {
+    if (priority < 0 || priority >= PRIORITY_LEVELS)
+        return -EINVAL;
+    uint64_t flags = irq_save();
+    struct process *p = process_find(pid);
+    int r = -ESRCH;
+    if (p && !p->exited) {
+        if (uid != UID_ROOT && (p->uid != uid || priority < p->priority)) {
+            r = -EPERM;
+        } else {
+            p->priority = priority;
+            if (p->thread)
+                p->thread->priority = priority;
             r = 0;
         }
     }

@@ -153,10 +153,10 @@ static void taskmgr_draw(struct window *w, struct surface *s, int x, int y) {
         ksnprintf(line, sizeof line, "%-4d %-11s %-9s %lu ms", p->pid, p->name, state_name(p->state), p->cpu_ms);
         gfx_text(s, x + 8, ry, line, rgb(20, 25, 35));
     }
-    uint64_t sw, threads, q;
-    sched_stats(&sw, &threads, &q);
+    struct sched_stats st;
+    sched_get_stats(&st);
     char line[80];
-    ksnprintf(line, sizeof line, "%d processes, %lu threads, %lu switches", n, threads, sw);
+    ksnprintf(line, sizeof line, "%d processes, %lu threads, %lu switches", n, st.threads, st.switches);
     gfx_text(s, x + 8, y + w->h - 48, line, rgb(70, 80, 100));
     gfx_fill(s, x + w->w - 100, y + w->h - 26, 92, 20, rgb(220, 70, 60));
     gfx_text(s, x + w->w - 92, y + w->h - 24, "End task", rgb(255, 255, 255));
@@ -168,7 +168,7 @@ static void taskmgr_click(struct window *w, int x, int y) {
     if (x >= w->w - 100 && x < w->w - 8 && y >= w->h - 26 && y < w->h - 6) {
         if (t->selected_pid <= 0) {
             strcpy(t->status, "Select a process first");
-        } else if (process_kill(t->selected_pid) == 0) {
+        } else if (process_kill(t->selected_pid, UID_ROOT) == 0) {
             ksnprintf(t->status, sizeof t->status, "Ended process %d", t->selected_pid);
             t->selected_pid = 0;
         } else {

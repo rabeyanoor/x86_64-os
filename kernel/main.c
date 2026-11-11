@@ -98,7 +98,7 @@ void kmain(void) {
     mouse_init();
     kprintf("[OK] PS/2 keyboard and mouse\n");
 
-    fpu_init();
+    cpu_init();
     sched_init();
     thread_create("kworker1", worker, (void *)1);
     thread_create("kworker2", worker, (void *)2);
@@ -151,7 +151,6 @@ void kmain(void) {
                 }
             }
         }
-        yield();
-        hlt();
+        input_wait();
     }
 }

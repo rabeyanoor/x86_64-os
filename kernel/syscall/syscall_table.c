@@ -1,0 +1,382 @@
+#include <kernel/syscall.h>
+#include <kernel/boot_info.h>
+#include <process/process.h>
+#include <process/scheduler.h>
+#include <fs/vfs.h>
+#include <fs/fat32.h>
+#include <mm/pmm.h>
+#include <mm/vmm.h>
+#include <mm/heap.h>
+#include <drivers/timer.h>
+#include <arch/power.h>
+#include <arch/cpu.h>
+#include <lib/string.h>
+
+#define MAX_PROCS 64
+
+static struct process *cur(void) {
+    return process_current();
+}
+
+static struct file *get_fd(int64_t fd) {
+    if (fd < 0 || fd >= MAX_FDS)
+        return 0;
+    return cur()->fds[fd];
+}
+
+static int user_path(uint64_t addr, char *out) {
+    char tmp[PATH_MAX];
+    int r = user_string(addr, tmp, sizeof tmp);
+    if (r)
+        return r;
+    return vfs_resolve(cur()->cwd, tmp, out);
+}
+
+static int copy_argv(uint64_t uargv, char **args, int *argc) {
+    *argc = 0;
+    while (uargv) {
+        uint64_t s;
+        if (copy_from_user(&s, uargv + *argc * 8, 8))
+            return -EFAULT;
+        if (!s)
+            return 0;
+        if (*argc >= MAX_ARGS)
+            return -EINVAL;
+        args[*argc] = kmalloc(PATH_MAX);
+        if (!args[*argc])
+            return -ENOMEM;
+        (*argc)++;
+        if (user_string(s, args[*argc - 1], PATH_MAX))
+            return -EFAULT;
+    }
+    return 0;
+}
+
+static void free_argv(char **args, int argc) {
+    for (int i = 0; i < argc; i++)
+        kfree(args[i]);
+}
+
+static int64_t sys_read(struct syscall_frame *f) {
+    struct file *file = get_fd(f->rdi);
+    if (!file)
+        return -EBADF;
+    if (!user_check(f->rsi, f->rdx, 1))
+        return -EFAULT;
+    return vfs_read(file, (void *)f->rsi, f->rdx);
+}
+
+static int64_t sys_write(struct syscall_frame *f) {
+    struct file *file = get_fd(f->rdi);
+    if (!file)
+        return -EBADF;
+    if (!user_check(f->rsi, f->rdx, 0))
+        return -EFAULT;
+    return vfs_write(file, (const void *)f->rsi, f->rdx);
+}
+
+static int64_t sys_open(struct syscall_frame *f) {
+    char path[PATH_MAX];
+    int r = user_path(f->rdi, path);
+    if (r)
+        return r;
+    struct process *p = cur();
+    for (int fd = 0; fd < MAX_FDS; fd++) {
+        if (p->fds[fd])
+            continue;
+        struct file *file;
+        r = vfs_open_as(path, (int)f->rsi, p->uid, &file);
+        if (r)
+            return r;
+        p->fds[fd] = file;
+        return fd;
+    }
+    return -EMFILE;
+}
+
+static int64_t sys_close(struct syscall_frame *f) {
+    if (!get_fd(f->rdi))
+        return -EBADF;
+    vfs_close(cur()->fds[f->rdi]);
+    cur()->fds[f->rdi] = 0;
+    return 0;
+}
+
+static int64_t sys_exit(struct syscall_frame *f) {
+    process_exit((int)f->rdi);
+}
+
+static int64_t sys_exec(struct syscall_frame *f) {
+    char path[PATH_MAX];
+    char *args[MAX_ARGS];
+    int argc = 0;
+    int r = user_path(f->rdi, path);
+    if (!r)
+        r = copy_argv(f->rsi, args, &argc);
+    if (!r)
+        r = process_spawn(path, argc, (const char *const *)args);
+    free_argv(args, argc);
+    return r;
+}
+
+static int64_t sys_execve(struct syscall_frame *f) {
+    char path[PATH_MAX];
+    char *args[MAX_ARGS];
+    int argc = 0;
+    int r = user_path(f->rdi, path);
+    if (!r)
+        r = copy_argv(f->rsi, args, &argc);
+    if (!r)
+        r = process_execve(f, path, argc, (const char *const *)args);
+    free_argv(args, argc);
+    return r;
+}
+
+static int64_t sys_wait(struct syscall_frame *f) {
+    int status = 0;
+    if (f->rsi && !user_check(f->rsi, sizeof(int), 1))
+        return -EFAULT;
+    int r = process_wait((int)f->rdi, &status, (int)f->rdx);
+    if (r > 0 && f->rsi)
+        *(int *)f->rsi = status;
+    return r;
+}
+
+static int64_t sys_fork(struct syscall_frame *f) {
+    return process_fork(f);
+}
+
+static int64_t sys_readdir(struct syscall_frame *f) {
+    char path[PATH_MAX];
+    int r = user_path(f->rdi, path);
+    if (r)
+        return r;
+    if (!user_check(f->rdx, sizeof(struct dirent), 1))
+        return -EFAULT;
+    return vfs_readdir(path, f->rsi, (struct dirent *)f->rdx);
+}
+
+static int64_t sys_stat(struct syscall_frame *f) {
+    char path[PATH_MAX];
+    int r = user_path(f->rdi, path);
+    if (r)
+        return r;
+    if (!user_check(f->rsi, sizeof(struct dirent), 1))
+        return -EFAULT;
+    return vfs_stat(path, (struct dirent *)f->rsi);
+}
+
+static int64_t sys_mkdir(struct syscall_frame *f) {
+    char path[PATH_MAX];
+    int r = user_path(f->rdi, path);
+    return r ? r : vfs_mkdir(path, cur()->uid);
+}
+
+static int64_t sys_unlink(struct syscall_frame *f) {
+    char path[PATH_MAX];
+    int r = user_path(f->rdi, path);
+    return r ? r : vfs_unlink(path, cur()->uid);
+}
+
+static int64_t sys_chdir(struct syscall_frame *f) {
+    char path[PATH_MAX];
+    struct dirent st;
+    int r = user_path(f->rdi, path);
+    if (!r)
+        r = vfs_stat(path, &st);
+    if (!r && st.type != DT_DIR)
+        r = -ENOTDIR;
+    if (!r)
+        strcpy(cur()->cwd, path);
+    return r;
+}
+
+static int64_t sys_getcwd(struct syscall_frame *f) {
+    const char *cwd = cur()->cwd;
+    uint64_t n = strlen(cwd) + 1;
+    if (n > f->rsi)
+        return -EINVAL;
+    int r = copy_to_user(f->rdi, cwd, n);
+    return r ? r : (int64_t)(n - 1);
+}
+
+static int64_t sys_chmod(struct syscall_frame *f) {
+    char path[PATH_MAX];
+    int r = user_path(f->rdi, path);
+    return r ? r : vfs_chmod(path, (uint32_t)f->rsi, cur()->uid);
+}
+
+static int64_t sys_mount(struct syscall_frame *f) {
+    char source[32], target[PATH_MAX], type[16];
+    int r = user_string(f->rdi, source, sizeof source);
+    if (!r)
+        r = user_path(f->rsi, target);
+    if (!r)
+        r = user_string(f->rdx, type, sizeof type);
+    if (!r && cur()->uid != UID_ROOT && strcmp(type, "tmpfs") != 0 && strcmp(type, "fat32") != 0)
+        r = -EPERM;
+    return r ? r : vfs_mount(source, target, type);
+}
+
+static int64_t sys_umount(struct syscall_frame *f) {
+    char target[PATH_MAX];
+    int r = user_path(f->rdi, target);
+    return r ? r : vfs_umount(target);
+}
+
+static int64_t sys_mounts(struct syscall_frame *f) {
+    struct mount_info info;
+    int r = vfs_mount_info((int)f->rdi, &info);
+    if (r == 1 && copy_to_user(f->rsi, &info, sizeof info))
+        return -EFAULT;
+    return r;
+}
+
+static int64_t sys_sleep(struct syscall_frame *f) {
+    sleep(f->rdi);
+    return 0;
+}
+
+static int64_t sys_getpid(struct syscall_frame *f) {
+    (void)f;
+    return cur()->pid;
+}
+
+static int64_t sys_getppid(struct syscall_frame *f) {
+    (void)f;
+    return cur()->ppid;
+}
+
+static int64_t sys_getuid(struct syscall_frame *f) {
+    (void)f;
+    return cur()->uid;
+}
+
+static int64_t sys_setuid(struct syscall_frame *f) {
+    if (cur()->uid != UID_ROOT && f->rdi != cur()->uid)
+        return -EPERM;
+    cur()->uid = (uint32_t)f->rdi;
+    return 0;
+}
+
+static int64_t sys_sbrk(struct syscall_frame *f) {
+    struct process *p = cur();
+    int64_t inc = (int64_t)f->rdi;
+    uint64_t old = p->brk;
+    if (inc < 0 || inc > 256L * 1024 * 1024 || old + inc > STACK_TOP - STACK_MAX)
+        return -ENOMEM;
+    if ((uint64_t)inc > pmm_free_pages() * PAGE_SIZE)
+        return -ENOMEM;
+    p->brk = old + inc;
+    return old;
+}
+
+static int64_t sys_uptime(struct syscall_frame *f) {
+    (void)f;
+    return uptime_ms();
+}
+
+extern char _kernel_start[], _kernel_end[];
+
+static int64_t sys_meminfo(struct syscall_frame *f) {
+    struct mem_info m;
+    memset(&m, 0, sizeof m);
+    m.page_size = PAGE_SIZE;
+    m.total_kb = pmm_total_pages() * PAGE_SIZE / 1024;
+    m.free_kb = pmm_free_pages() * PAGE_SIZE / 1024;
+    m.used_kb = m.total_kb - m.free_kb;
+    m.heap_kb = heap_size() / 1024;
+    struct proc_info *list = kmalloc(sizeof(struct proc_info) * MAX_PROCS);
+    int n = list ? process_list(list, MAX_PROCS) : 0;
+    for (int i = 0; i < n; i++)
+        m.user_kb += list[i].mem_kb;
+    kfree(list);
+    m.kernel_kb = m.used_kb > m.user_kb ? m.used_kb - m.user_kb : 0;
+    m.kernel_kb += (uint64_t)(_kernel_end - _kernel_start) / 1024;
+    return copy_to_user(f->rdi, &m, sizeof m);
+}
+
+static int64_t sys_sysinfo(struct syscall_frame *f) {
+    struct sys_info info;
+    memset(&info, 0, sizeof info);
+    strcpy(info.os_name, "MiniOS");
+    strcpy(info.version, KERNEL_VERSION);
+    strcpy(info.boot_mode, boot_info()->uefi ? "UEFI via Limine" : "BIOS via Limine");
+    cpu_brand(info.cpu, sizeof info.cpu);
+    info.uptime_ms = uptime_ms();
+    info.total_kb = pmm_total_pages() * PAGE_SIZE / 1024;
+    info.free_kb = pmm_free_pages() * PAGE_SIZE / 1024;
+    info.heap_kb = heap_used() / 1024;
+    info.fs_kb = vfs_used_bytes() / 1024;
+    info.processes = process_count();
+    info.disk_total_kb = fat_mounted() ? fat_total_kb() : 0;
+    info.disk_free_kb = fat_mounted() ? fat_free_kb() : 0;
+    return copy_to_user(f->rdi, &info, sizeof info);
+}
+
+static int64_t sys_ps(struct syscall_frame *f) {
+    uint64_t max = f->rsi > MAX_PROCS ? MAX_PROCS : f->rsi;
+    if (!user_check(f->rdi, max * sizeof(struct proc_info), 1))
+        return -EFAULT;
+    return process_list((struct proc_info *)f->rdi, (int)max);
+}
+
+static int64_t sys_kill(struct syscall_frame *f) {
+    return process_kill((int)f->rdi, cur()->uid);
+}
+
+static int64_t sys_setpriority(struct syscall_frame *f) {
+    return process_set_priority((int)f->rdi, (int)f->rsi, cur()->uid);
+}
+
+static int64_t sys_schedinfo(struct syscall_frame *f) {
+    struct sched_stats s;
+    sched_get_stats(&s);
+    struct sched_info info;
+    memset(&info, 0, sizeof info);
+    info.policy = s.policy;
+    strncpy(info.policy_name, sched_policy_name(s.policy), sizeof info.policy_name - 1);
+    info.quantum_ms = s.quantum_ms;
+    info.switches = s.switches;
+    info.threads = s.threads;
+    info.total_ticks = s.total_ticks;
+    info.idle_ticks = s.idle_ticks;
+    info.completed = s.completed;
+    info.avg_wait_ms = s.avg_wait_ms;
+    info.avg_turnaround_ms = s.avg_turnaround_ms;
+    info.avg_response_ms = s.avg_response_ms;
+    return copy_to_user(f->rdi, &info, sizeof info);
+}
+
+static int64_t sys_schedset(struct syscall_frame *f) {
+    return sched_set_policy((int)f->rdi, f->rsi) ? -EINVAL : 0;
+}
+
+static int64_t sys_yield(struct syscall_frame *f) {
+    (void)f;
+    yield();
+    return 0;
+}
+
+static int64_t sys_power(struct syscall_frame *f) {
+    if (f->rdi == 0)
+        power_reboot();
+    if (f->rdi == 1)
+        power_shutdown();
+    return -EINVAL;
+}
+
+const syscall_fn syscall_table[SYS_COUNT] = {
+    [SYS_READ] = sys_read, [SYS_WRITE] = sys_write, [SYS_OPEN] = sys_open,
+    [SYS_CLOSE] = sys_close, [SYS_EXIT] = sys_exit, [SYS_EXEC] = sys_exec,
+    [SYS_WAIT] = sys_wait, [SYS_FORK] = sys_fork, [SYS_READDIR] = sys_readdir,
+    [SYS_STAT] = sys_stat, [SYS_MKDIR] = sys_mkdir, [SYS_UNLINK] = sys_unlink,
+    [SYS_CHDIR] = sys_chdir, [SYS_GETCWD] = sys_getcwd, [SYS_CHMOD] = sys_chmod,
+    [SYS_MOUNT] = sys_mount, [SYS_UMOUNT] = sys_umount, [SYS_MOUNTS] = sys_mounts,
+    [SYS_SLEEP] = sys_sleep, [SYS_GETPID] = sys_getpid, [SYS_GETPPID] = sys_getppid,
+    [SYS_GETUID] = sys_getuid, [SYS_SETUID] = sys_setuid, [SYS_EXECVE] = sys_execve,
+    [SYS_SBRK] = sys_sbrk, [SYS_UPTIME] = sys_uptime, [SYS_MEMINFO] = sys_meminfo,
+    [SYS_SYSINFO] = sys_sysinfo, [SYS_PS] = sys_ps, [SYS_KILL] = sys_kill,
+    [SYS_SETPRIORITY] = sys_setpriority, [SYS_SCHEDINFO] = sys_schedinfo,
+    [SYS_SCHEDSET] = sys_schedset, [SYS_YIELD] = sys_yield, [SYS_POWER] = sys_power,
+};
