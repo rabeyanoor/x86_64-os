@@ -1,0 +1,91 @@
+#include <net/net.h>
+#include <process/scheduler.h>
+#include <lib/string.h>
+#include <kernel/printk.h>
+
+struct net_config net_cfg;
+
+static const uint8_t broadcast[ETH_ALEN] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
+
+uint16_t net_checksum(const void *data, uint64_t len, uint32_t sum) {
+    const uint8_t *p = data;
+    while (len > 1) {
+        sum += (uint32_t)p[0] << 8 | p[1];
+        p += 2;
+        len -= 2;
+    }
+    if (len)
+        sum += (uint32_t)p[0] << 8;
+    while (sum >> 16)
+        sum = (sum & 0xFFFF) + (sum >> 16);
+    return htons((uint16_t)~sum);
+}
+
+int eth_send(const uint8_t *dst, uint16_t type, const void *payload, uint64_t len) {
+    uint8_t frame[ETH_MTU + 14];
+    if (len > ETH_MTU)
+        return -EINVAL;
+    memcpy(frame, dst ? dst : broadcast, ETH_ALEN);
+    memcpy(frame + 6, net_cfg.mac, ETH_ALEN);
+    frame[12] = type >> 8;
+    frame[13] = type & 0xFF;
+    memcpy(frame + 14, payload, len);
+    uint64_t total = len + 14 < 60 ? 60 : len + 14;
+    if (len + 14 < 60)
+        memset(frame + 14 + len, 0, 60 - 14 - len);
+    return virtio_net_send(frame, total);
+}
+
+void eth_receive(const uint8_t *frame, uint64_t len) {
+    if (len < 14)
+        return;
+    if (memcmp(frame, net_cfg.mac, ETH_ALEN) != 0 && memcmp(frame, broadcast, ETH_ALEN) != 0) {
+        net_cfg.dropped++;
+        return;
+    }
+    uint16_t type = (uint16_t)(frame[12] << 8 | frame[13]);
+    if (type == ETH_TYPE_ARP)
+        arp_receive(frame + 14, len - 14);
+    else if (type == ETH_TYPE_IPV4)
+        ipv4_receive(frame + 14, len - 14);
+    else
+        net_cfg.dropped++;
+}
+
+static void netd(void *arg) {
+    (void)arg;
+    static uint8_t frame[2048];
+    for (;;) {
+        int n, any = 0;
+        while ((n = virtio_net_poll(frame, sizeof frame)) != 0) {
+            if (n > 0)
+                eth_receive(frame, n);
+            any = 1;
+        }
+        if (!any)
+            sleep(1);
+    }
+}
+
+static void dhcp_thread(void *arg) {
+    (void)arg;
+    if (dhcp_configure(3000) == 0) {
+        net_cfg.dhcp = 1;
+    } else {
+        net_cfg.ip = IP4(10, 0, 2, 15);
+        net_cfg.netmask = IP4(255, 255, 255, 0);
+        net_cfg.gateway = IP4(10, 0, 2, 2);
+        net_cfg.dns = IP4(10, 0, 2, 3);
+    }
+    net_cfg.up = 1;
+    uint32_t ip = net_cfg.ip;
+    kprintf("[OK] Network: %s address %u.%u.%u.%u\n", net_cfg.dhcp ? "DHCP" : "static",
+            ip >> 24, ip >> 16 & 255, ip >> 8 & 255, ip & 255);
+}
+
+void net_init(void) {
+    if (virtio_net_init())
+        return;
+    thread_create("netd", netd, 0);
+    thread_create("dhcp", dhcp_thread, 0);
+}
