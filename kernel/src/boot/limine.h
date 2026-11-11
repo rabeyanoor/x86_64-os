@@ -88,3 +88,26 @@ struct limine_hhdm_request {
     uint64_t revision;
     struct limine_hhdm_response *response;
 };
+
+#define LIMINE_MODULE_REQUEST_ID \
+    { LIMINE_MAGIC_A, LIMINE_MAGIC_B, 0x3e7e279702be32af, 0xca1c4f3bd1280cee }
+
+struct limine_file {
+    uint64_t revision;
+    void *address;
+    uint64_t size;
+    char *path;
+    char *string;
+};
+
+struct limine_module_response {
+    uint64_t revision;
+    uint64_t module_count;
+    struct limine_file **modules;
+};
+
+struct limine_module_request {
+    uint64_t id[4];
+    uint64_t revision;
+    struct limine_module_response *response;
+};

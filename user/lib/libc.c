@@ -1,0 +1,239 @@
+#include "libc.h"
+
+enum {
+    SYS_READ, SYS_WRITE, SYS_OPEN, SYS_CLOSE, SYS_EXIT, SYS_EXEC, SYS_WAIT,
+    SYS_READDIR, SYS_SLEEP, SYS_GETPID, SYS_SBRK, SYS_UPTIME, SYS_MEMINFO,
+};
+
+static int64_t sys(uint64_t n, uint64_t a, uint64_t b, uint64_t c) {
+    int64_t r;
+    asm volatile ("syscall" : "=a"(r) : "a"(n), "D"(a), "S"(b), "d"(c) : "rcx", "r11", "memory");
+    return r;
+}
+
+int64_t read(int fd, void *buf, uint64_t n) { return sys(SYS_READ, fd, (uint64_t)buf, n); }
+int64_t write(int fd, const void *buf, uint64_t n) { return sys(SYS_WRITE, fd, (uint64_t)buf, n); }
+int open(const char *path) { return sys(SYS_OPEN, (uint64_t)path, 0, 0); }
+int close(int fd) { return sys(SYS_CLOSE, fd, 0, 0); }
+int exec(const char *path, char *const argv[]) { return sys(SYS_EXEC, (uint64_t)path, (uint64_t)argv, 0); }
+int wait(int pid) { return sys(SYS_WAIT, pid, 0, 0); }
+int readdir(const char *path, uint64_t i, struct dirent *o) { return sys(SYS_READDIR, (uint64_t)path, i, (uint64_t)o); }
+int sleep_ms(uint64_t ms) { return sys(SYS_SLEEP, ms, 0, 0); }
+int getpid(void) { return sys(SYS_GETPID, 0, 0, 0); }
+void *sbrk(int64_t inc) { return (void *)sys(SYS_SBRK, inc, 0, 0); }
+uint64_t uptime_ms(void) { return sys(SYS_UPTIME, 0, 0, 0); }
+uint64_t free_kb(void) { return sys(SYS_MEMINFO, 0, 0, 0); }
+
+void exit(int code) {
+    sys(SYS_EXIT, code, 0, 0);
+    for (;;)
+        ;
+}
+
+size_t strlen(const char *s) {
+    size_t n = 0;
+    while (s[n])
+        n++;
+    return n;
+}
+
+int strcmp(const char *a, const char *b) {
+    while (*a && *a == *b) {
+        a++;
+        b++;
+    }
+    return (unsigned char)*a - (unsigned char)*b;
+}
+
+int strncmp(const char *a, const char *b, size_t n) {
+    for (; n; n--, a++, b++) {
+        if (*a != *b)
+            return (unsigned char)*a - (unsigned char)*b;
+        if (!*a)
+            return 0;
+    }
+    return 0;
+}
+
+char *strcpy(char *d, const char *s) {
+    char *r = d;
+    while ((*d++ = *s++))
+        ;
+    return r;
+}
+
+char *strcat(char *d, const char *s) {
+    strcpy(d + strlen(d), s);
+    return d;
+}
+
+void *memset(void *d, int c, size_t n) {
+    void *r = d;
+    asm volatile ("rep stosb" : "+D"(d), "+c"(n) : "a"(c) : "memory");
+    return r;
+}
+
+void *memcpy(void *d, const void *s, size_t n) {
+    void *r = d;
+    asm volatile ("rep movsb" : "+D"(d), "+S"(s), "+c"(n) : : "memory");
+    return r;
+}
+
+int atoi(const char *s) {
+    int sign = 1, v = 0;
+    if (*s == '-') {
+        sign = -1;
+        s++;
+    }
+    while (*s >= '0' && *s <= '9')
+        v = v * 10 + (*s++ - '0');
+    return v * sign;
+}
+
+struct out {
+    char *buf;
+    size_t size, len;
+};
+
+static void put(struct out *o, char c) {
+    if (o->len + 1 < o->size)
+        o->buf[o->len] = c;
+    o->len++;
+}
+
+static void put_num(struct out *o, uint64_t v, int base, int neg, int width, char pad) {
+    char tmp[24];
+    int n = 0;
+    do {
+        tmp[n++] = "0123456789abcdef"[v % base];
+        v /= base;
+    } while (v);
+    if (neg)
+        tmp[n++] = '-';
+    for (int i = n; i < width; i++)
+        put(o, pad);
+    while (n)
+        put(o, tmp[--n]);
+}
+
+int vsnprintf(char *buf, size_t size, const char *fmt, va_list ap) {
+    struct out o = { buf, size, 0 };
+    for (; *fmt; fmt++) {
+        if (*fmt != '%') {
+            put(&o, *fmt);
+            continue;
+        }
+        fmt++;
+        char pad = ' ';
+        int width = 0, left = 0, lng = 0;
+        if (*fmt == '-') { left = 1; fmt++; }
+        if (*fmt == '0') { pad = '0'; fmt++; }
+        while (*fmt >= '0' && *fmt <= '9')
+            width = width * 10 + (*fmt++ - '0');
+        while (*fmt == 'l') { lng = 1; fmt++; }
+        switch (*fmt) {
+        case 'd': {
+            int64_t v = lng ? va_arg(ap, int64_t) : va_arg(ap, int);
+            put_num(&o, v < 0 ? -(uint64_t)v : (uint64_t)v, 10, v < 0, width, pad);
+            break;
+        }
+        case 'u':
+            put_num(&o, lng ? va_arg(ap, uint64_t) : va_arg(ap, unsigned), 10, 0, width, pad);
+            break;
+        case 'x':
+            put_num(&o, lng ? va_arg(ap, uint64_t) : va_arg(ap, unsigned), 16, 0, width, pad);
+            break;
+        case 'c':
+            put(&o, (char)va_arg(ap, int));
+            break;
+        case 's': {
+            const char *s = va_arg(ap, const char *);
+            if (!s)
+                s = "(null)";
+            int len = strlen(s);
+            if (!left)
+                for (int i = len; i < width; i++) put(&o, ' ');
+            while (*s)
+                put(&o, *s++);
+            if (left)
+                for (int i = len; i < width; i++) put(&o, ' ');
+            break;
+        }
+        case '%':
+            put(&o, '%');
+            break;
+        case 0:
+            fmt--;
+            break;
+        }
+    }
+    if (size)
+        buf[o.len < size ? o.len : size - 1] = 0;
+    return o.len;
+}
+
+int snprintf(char *buf, size_t size, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(buf, size, fmt, ap);
+    va_end(ap);
+    return n;
+}
+
+int printf(const char *fmt, ...) {
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    write(1, buf, n < (int)sizeof buf ? n : (int)sizeof buf - 1);
+    return n;
+}
+
+int puts(const char *s) {
+    write(1, s, strlen(s));
+    write(1, "\n", 1);
+    return 0;
+}
+
+int64_t getline(char *buf, uint64_t size) {
+    int64_t n = read(0, buf, size - 1);
+    if (n < 0)
+        return n;
+    buf[n] = 0;
+    if (n > 0 && buf[n - 1] == '\n')
+        buf[--n] = 0;
+    return n;
+}
+
+struct block {
+    size_t size;
+    struct block *next;
+    int free;
+    int pad;
+};
+
+static struct block *heap;
+
+void *malloc(size_t n) {
+    n = (n + 15) & ~(size_t)15;
+    for (struct block *b = heap; b; b = b->next) {
+        if (b->free && b->size >= n) {
+            b->free = 0;
+            return b + 1;
+        }
+    }
+    struct block *b = sbrk(sizeof(struct block) + n);
+    if ((int64_t)b == -1)
+        return 0;
+    b->size = n;
+    b->free = 0;
+    b->next = heap;
+    heap = b;
+    return b + 1;
+}
+
+void free(void *p) {
+    if (p)
+        ((struct block *)p - 1)->free = 1;
+}

@@ -20,6 +20,10 @@
 #include <gui/cursor.h>
 #include <proc/sched.h>
 #include <proc/sync.h>
+#include <proc/process.h>
+#include <arch/x86_64/syscall.h>
+#include <drivers/tty.h>
+#include <fs/vfs.h>
 
 __attribute__((used, section(".limine_requests")))
 static volatile uint64_t limine_base_revision[] = LIMINE_BASE_REVISION(6);
@@ -39,6 +43,12 @@ static volatile struct limine_memmap_request memmap_request = {
 __attribute__((used, section(".limine_requests")))
 static volatile struct limine_hhdm_request hhdm_request = {
     .id = LIMINE_HHDM_REQUEST_ID,
+    .revision = 0
+};
+
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_module_request module_request = {
+    .id = LIMINE_MODULE_REQUEST_ID,
     .revision = 0
 };
 
@@ -129,7 +139,17 @@ void kmain(void) {
     thread_create("worker1", worker, (void *)1);
     thread_create("worker2", worker, (void *)2);
 
-    kprintf("\nType something. Press F1 to test the crash screen.\n> ");
+    tty_init();
+    syscall_init();
+    if (module_request.response && module_request.response->module_count > 0) {
+        struct limine_file *m = module_request.response->modules[0];
+        vfs_init(m->address, m->size);
+    } else {
+        vfs_init(0, 0);
+    }
+    const char *sh_argv[] = { "sh" };
+    if (process_spawn("/bin/sh", 1, sh_argv) < 0)
+        kprintf("could not start /bin/sh\n");
     for (;;) {
         struct input_event ev;
         while (input_pop(&ev)) {
@@ -140,13 +160,8 @@ void kmain(void) {
                     kprintf("\nWriting to an unmapped address...\n");
                     *(volatile uint64_t *)0x0000700000000000ULL = 1;
                 }
-                if (ev.key < 0x80) {
-                    cursor_hide();
-                    kprintf("%c", (char)ev.key);
-                    if (ev.key == '\n')
-                        kprintf("> ");
-                    cursor_show();
-                }
+                if (ev.key < 0x80)
+                    tty_input((char)ev.key);
             }
         }
         yield();

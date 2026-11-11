@@ -23,10 +23,21 @@ QEMUFLAGS := -M q35 -m 2G -serial stdio -no-reboot
 SRCS := $(shell find kernel/src -name '*.c' -o -name '*.S')
 OBJS := $(patsubst kernel/src/%,build/obj/%.o,$(SRCS))
 
-.PHONY: all kernel iso run run-bios clean distclean
+UCFLAGS := -O2 -std=gnu11 -Wall -Wextra -ffreestanding -fno-stack-protector \
+           -fno-pic -fcf-protection=none -fno-tree-loop-distribute-patterns \
+           -mgeneral-regs-only -MMD -MP
+ULDFLAGS := -nostdlib -static -no-pie -Wl,--gc-sections -Wl,--build-id=none \
+            -Wl,-z,noexecstack -T user/linker.ld
+ULIB := build/user/crt0.o build/user/libc.o
+UPROGS := $(patsubst user/bin/%.c,build/initrd/bin/%,$(wildcard user/bin/*.c))
+UFILES := $(patsubst user/etc/%,build/initrd/etc/%,$(wildcard user/etc/*))
+INITRD := build/initrd.tar
+
+.PHONY: all kernel user iso run run-bios clean distclean
 
 all: iso
 kernel: $(KERNEL)
+user: $(INITRD)
 iso: $(ISO)
 
 $(KERNEL): $(OBJS) kernel/linker.ld
@@ -41,6 +52,29 @@ build/obj/%.S.o: kernel/src/%.S
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
+build/user/crt0.o: user/lib/crt0.S
+	@mkdir -p $(dir $@)
+	$(CC) $(UCFLAGS) -c $< -o $@
+
+build/user/libc.o: user/lib/libc.c
+	@mkdir -p $(dir $@)
+	$(CC) $(UCFLAGS) -c $< -o $@
+
+build/user/%.o: user/bin/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(UCFLAGS) -c $< -o $@
+
+build/initrd/bin/%: build/user/%.o $(ULIB) user/linker.ld
+	@mkdir -p $(dir $@)
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(ULIB) $< -o $@
+
+build/initrd/etc/%: user/etc/%
+	@mkdir -p $(dir $@)
+	cp $< $@
+
+$(INITRD): $(UPROGS) $(UFILES)
+	tar --format=ustar --owner=0 --group=0 -C build/initrd -cf $@ bin etc
+
 $(LIMINE)/limine:
 	@mkdir -p build
 	curl -fL $(LIMINE_URL) | tar -xz -C build
@@ -52,10 +86,11 @@ $(OVMF):
 	curl -fL $(OVMF_URL) | tar -xz -C build
 	rm -rf build/ovmf && mv build/edk2-ovmf-bins build/ovmf
 
-$(ISO): $(KERNEL) limine.conf $(LIMINE)/limine
+$(ISO): $(KERNEL) $(INITRD) limine.conf $(LIMINE)/limine
 	rm -rf build/iso
 	mkdir -p build/iso/boot/limine build/iso/EFI/BOOT
 	cp $(KERNEL) build/iso/boot/kernel.elf
+	cp $(INITRD) build/iso/boot/initrd.tar
 	cp limine.conf $(LIMINE)/limine-bios.sys $(LIMINE)/limine-bios-cd.bin \
 	   $(LIMINE)/limine-uefi-cd.bin build/iso/boot/limine/
 	cp $(LIMINE)/BOOTX64.EFI build/iso/EFI/BOOT/
@@ -73,9 +108,9 @@ run-bios: $(ISO)
 	$(QEMU) $(QEMUFLAGS) -cdrom $(ISO) -boot d
 
 clean:
-	rm -rf build/obj build/iso $(KERNEL) $(ISO)
+	rm -rf build/obj build/iso build/user build/initrd $(INITRD) $(KERNEL) $(ISO)
 
 distclean:
 	rm -rf build $(ISO)
 
--include $(OBJS:.o=.d)
+-include $(OBJS:.o=.d) $(wildcard build/user/*.d)
