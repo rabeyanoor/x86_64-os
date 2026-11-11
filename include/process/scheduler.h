@@ -40,6 +40,8 @@ struct thread {
     uint64_t queued_at;
     uint64_t wait_ticks;
     int has_run;
+    struct mutex_s *waiting_on;
+    int tid;
 };
 
 struct sched_stats {
