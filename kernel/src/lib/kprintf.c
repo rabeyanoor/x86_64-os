@@ -24,7 +24,7 @@ static void put_buf(struct sink *s, char c) {
 }
 
 static void put_num(struct sink *s, uint64_t v, int base, bool neg,
-                    int width, char pad, bool upper) {
+                    int width, char pad, bool upper, bool left) {
     const char *digits = upper ? "0123456789ABCDEF" : "0123456789abcdef";
     char tmp[24];
     int n = 0;
@@ -33,6 +33,15 @@ static void put_num(struct sink *s, uint64_t v, int base, bool neg,
         v /= base;
     } while (v);
     int total = n + (neg ? 1 : 0);
+    if (left) {
+        if (neg)
+            s->put(s, '-');
+        while (n)
+            s->put(s, tmp[--n]);
+        for (; total < width; total++)
+            s->put(s, ' ');
+        return;
+    }
     if (neg && pad == '0')
         s->put(s, '-');
     for (; total < width; total++)
@@ -64,20 +73,20 @@ static void format(struct sink *s, const char *fmt, va_list ap) {
         case 'd':
         case 'i': {
             int64_t v = longs ? va_arg(ap, int64_t) : va_arg(ap, int);
-            put_num(s, v < 0 ? -(uint64_t)v : (uint64_t)v, 10, v < 0, width, pad, false);
+            put_num(s, v < 0 ? -(uint64_t)v : (uint64_t)v, 10, v < 0, width, pad, false, left);
             break;
         }
         case 'u':
-            put_num(s, longs ? va_arg(ap, uint64_t) : va_arg(ap, unsigned), 10, false, width, pad, false);
+            put_num(s, longs ? va_arg(ap, uint64_t) : va_arg(ap, unsigned), 10, false, width, pad, false, left);
             break;
         case 'x':
         case 'X':
-            put_num(s, longs ? va_arg(ap, uint64_t) : va_arg(ap, unsigned), 16, false, width, pad, *fmt == 'X');
+            put_num(s, longs ? va_arg(ap, uint64_t) : va_arg(ap, unsigned), 16, false, width, pad, *fmt == 'X', left);
             break;
         case 'p':
             s->put(s, '0');
             s->put(s, 'x');
-            put_num(s, (uint64_t)va_arg(ap, void *), 16, false, 16, '0', false);
+            put_num(s, (uint64_t)va_arg(ap, void *), 16, false, 16, '0', false, false);
             break;
         case 'c':
             s->put(s, (char)va_arg(ap, int));
