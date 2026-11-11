@@ -14,7 +14,8 @@ PROMPT = r"minios> "
 
 KEYS = {'"': 'shift-apostrophe', '&': 'shift-7', '+': 'shift-equal', '*': 'shift-8',
         ' ': 'spc', '\n': 'ret', '/': 'slash', '-': 'minus', '.': 'dot', '%': 'shift-5',
-        '_': 'shift-minus', ',': 'comma', '=': 'equal', ':': 'shift-semicolon'}
+        '_': 'shift-minus', ',': 'comma', '=': 'equal', ':': 'shift-semicolon',
+        '(': 'shift-9', ')': 'shift-0', '^': 'shift-6', '!': 'shift-1'}
 
 results = []
 
