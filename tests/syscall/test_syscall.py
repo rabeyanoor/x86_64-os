@@ -37,6 +37,20 @@ def run():
             out = m.output("echo after kill")
             out = m.output("ps")
             check("syscall: the killed process is reaped", "sleep" not in out, out)
+        out = m.output("threads", 60)
+        check("threads: user threads share memory and a mutex keeps the counter exact",
+              "counter 80000 (expected 80000)" in out and "threads: ok" in out, out)
+        out = m.output("deadlock", 30)
+        check("sync: a lock-order deadlock is detected and both threads finish",
+              "detected and avoided" in out and "is refused" in out, out)
+        out = m.output("threads crash", 30)
+        check("threads: a fault in one thread ends the whole process", "[exit -142]" in out, out)
+        out = m.output("threads spin &")
+        tp = re.search(r"\[(\d+)\] running", out)
+        if tp:
+            m.output("kill " + tp.group(1))
+            out = m.output("ps")
+            check("threads: kill stops a process with running threads", "threads" not in out, out)
         out = m.output("exit")
         check("syscall: init restarts the shell after exit (fork + execve)", "starting a new one" in out or "minios>" in out, out)
         out = m.output("whoami")
