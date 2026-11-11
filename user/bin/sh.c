@@ -38,7 +38,9 @@ static void help(void) {
     puts("  touch       Create file");
     puts("  cat         Read file");
     puts("  write       Write file: write <file> \"text\"");
+    puts("  cp          Copy file: cp <from> <to>");
     puts("  rm          Delete file or empty directory");
+    puts("  df          Show RAM and disk usage");
     puts("  ps          List processes");
     puts("  kill        Terminate a process: kill <pid>");
     puts("  meminfo     Show memory usage");
@@ -48,7 +50,8 @@ static void help(void) {
     puts("  reboot      Restart system");
     puts("  shutdown    Power off");
     puts("  sleep       Wait: sleep <seconds>   (add & to run in background)");
-    puts("\nTest programs: hello, crash, stress [n]");
+    puts("\nFiles under /disk are saved on the virtual disk and survive a reboot.");
+    puts("Test programs: hello, crash, stress [n], forktest, fpu [n]");
 }
 
 static void show_motd(void) {
