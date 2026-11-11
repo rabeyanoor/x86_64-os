@@ -72,6 +72,14 @@ void format_ip(uint32_t ip, char *out) {
     snprintf(out, 16, "%u.%u.%u.%u", ip >> 24, ip >> 16 & 255, ip >> 8 & 255, ip & 255);
 }
 
+char *strstr(const char *h, const char *n) {
+    size_t len = strlen(n);
+    for (; *h; h++)
+        if (strncmp(h, n, len) == 0)
+            return (char *)h;
+    return len ? 0 : (char *)h;
+}
+
 char *strchr(const char *s, int c) {
     for (; *s; s++)
         if (*s == (char)c)
