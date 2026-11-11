@@ -55,6 +55,7 @@ int ps(struct proc_info *out, int max);
 int kill(int pid);
 int power(int what);
 int sysinfo(struct sys_info *out);
+int fork(void);
 
 size_t strlen(const char *s);
 int strcmp(const char *a, const char *b);

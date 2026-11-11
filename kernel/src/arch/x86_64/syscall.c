@@ -16,7 +16,7 @@ enum {
     SYS_READ, SYS_WRITE, SYS_OPEN, SYS_CLOSE, SYS_EXIT, SYS_EXEC, SYS_WAIT,
     SYS_READDIR, SYS_SLEEP, SYS_GETPID, SYS_SBRK, SYS_UPTIME, SYS_MEMINFO,
     SYS_MKDIR, SYS_UNLINK, SYS_CHDIR, SYS_GETCWD, SYS_STAT, SYS_PS, SYS_KILL,
-    SYS_POWER, SYS_SYSINFO,
+    SYS_POWER, SYS_SYSINFO, SYS_FORK,
 };
 
 #define MSR_EFER   0xC0000080
@@ -262,6 +262,9 @@ void syscall_dispatch(struct syscall_frame *f) {
         break;
     case SYS_SYSINFO:
         r = sys_sysinfo(f->rdi);
+        break;
+    case SYS_FORK:
+        r = process_fork(f);
         break;
     }
     f->rax = r;

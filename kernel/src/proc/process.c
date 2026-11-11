@@ -9,6 +9,7 @@
 #include <lib/string.h>
 #include <lib/kprintf.h>
 #include <drivers/pit.h>
+#include <arch/x86_64/fpu.h>
 
 #define STACK_TOP   0x00007FFFFFFFE000UL
 #define STACK_PAGES 16
@@ -127,6 +128,49 @@ int process_spawn(const char *path, int argc, const char *const *argv) {
     p->next = procs;
     procs = p;
     p->thread = thread_create_ex(p->name, user_start, p, p);
+    irq_restore(flags);
+    return p->pid;
+}
+
+extern void fork_return(struct syscall_frame *f) __attribute__((noreturn));
+
+static void fork_start(void *arg) {
+    struct process *p = arg;
+    struct syscall_frame f = *p->fork_frame;
+    kfree(p->fork_frame);
+    p->fork_frame = 0;
+    f.rax = 0;
+    fork_return(&f);
+}
+
+int process_fork(struct syscall_frame *f) {
+    struct process *parent = process_current();
+    struct process *p = kzalloc(sizeof *p);
+    if (!p)
+        return -1;
+    p->fork_frame = kmalloc(sizeof *f);
+    p->pml4 = p->fork_frame ? vmm_clone_space(parent->pml4) : 0;
+    if (!p->pml4) {
+        kfree(p->fork_frame);
+        kfree(p);
+        return -1;
+    }
+    *p->fork_frame = *f;
+    strcpy(p->name, parent->name);
+    strcpy(p->cwd, parent->cwd);
+    p->brk = parent->brk;
+    p->ppid = parent->pid;
+    p->priority = parent->priority;
+    for (int i = 0; i < MAX_FDS; i++)
+        p->fds[i] = vfs_dup(parent->fds[i]);
+    sem_init(&p->done, 0);
+
+    uint64_t flags = irq_save();
+    p->pid = next_pid++;
+    p->next = procs;
+    procs = p;
+    p->thread = thread_create_ex(p->name, fork_start, p, p);
+    fpu_save(p->thread->fpu);
     irq_restore(flags);
     return p->pid;
 }

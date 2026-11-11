@@ -22,11 +22,13 @@ struct process {
     int exited;
     semaphore_t done;
     struct thread *thread;
+    struct syscall_frame *fork_frame;
     struct process *next;
 };
 
 int process_spawn(const char *path, int argc, const char *const *argv);
 int process_wait(int pid);
+int process_fork(struct syscall_frame *f);
 __attribute__((noreturn)) void process_exit(int code);
 struct process *process_current(void);
 int process_list(struct proc_info *out, int max);

@@ -46,6 +46,28 @@ syscall_entry:
     pop %rsp
     sysretq
 
+.global fork_return
+fork_return:
+    cli
+    mov %rdi, %rsp
+    pop %rax
+    pop %rdi
+    pop %rsi
+    pop %rdx
+    pop %r10
+    pop %r8
+    pop %r9
+    pop %r15
+    pop %r14
+    pop %r13
+    pop %r12
+    pop %rbx
+    pop %rbp
+    pop %r11
+    pop %rcx
+    pop %rsp
+    sysretq
+
 .global enter_user
 enter_user:
     cli

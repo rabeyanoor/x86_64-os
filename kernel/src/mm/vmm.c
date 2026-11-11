@@ -130,3 +130,46 @@ void vmm_switch(uint64_t *pml4) {
     if ((read_cr3() & PTE_ADDR) != phys)
         asm volatile ("mov %0, %%cr3" : : "r"(phys) : "memory");
 }
+
+static int clone_level(uint64_t *dst, uint64_t *src, int level) {
+    for (int i = 0; i < 512; i++) {
+        if (!(src[i] & PTE_PRESENT))
+            continue;
+        uint64_t phys = pmm_alloc();
+        if (!phys)
+            return -1;
+        dst[i] = phys | (src[i] & ~PTE_ADDR);
+        if (level > 1) {
+            if (clone_level(PHYS_TO_VIRT(phys), PHYS_TO_VIRT(src[i] & PTE_ADDR), level - 1))
+                return -1;
+        } else {
+            memcpy(PHYS_TO_VIRT(phys), PHYS_TO_VIRT(src[i] & PTE_ADDR), PAGE_SIZE);
+        }
+    }
+    return 0;
+}
+
+uint64_t *vmm_clone_space(uint64_t *src) {
+    uint64_t *pml4 = vmm_new_space();
+    if (!pml4)
+        return 0;
+    uint64_t f = spin_lock_irqsave(&lock);
+    int bad = 0;
+    for (int i = 0; i < 256 && !bad; i++) {
+        if (!(src[i] & PTE_PRESENT))
+            continue;
+        uint64_t phys = pmm_alloc();
+        if (!phys) {
+            bad = 1;
+            break;
+        }
+        pml4[i] = phys | (src[i] & ~PTE_ADDR);
+        bad = clone_level(PHYS_TO_VIRT(phys), PHYS_TO_VIRT(src[i] & PTE_ADDR), 3);
+    }
+    spin_unlock_irqrestore(&lock, f);
+    if (bad) {
+        vmm_free_space(pml4);
+        return 0;
+    }
+    return pml4;
+}
