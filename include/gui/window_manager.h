@@ -7,7 +7,7 @@
 #define TITLE_H     22
 #define TASKBAR_H   30
 #define MAX_WINDOWS 24
-#define WIN_EVENTS  32
+#define WIN_EVENTS  256
 
 struct window {
     int id;

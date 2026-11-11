@@ -192,14 +192,28 @@ static void render(void) {
         memcpy((void *)(fb.addr + (uint64_t)y * fb.pitch), back.px + y * back.w, back.w * 4);
 }
 
+static void render_taskbar(void) {
+    gfx_noclip(&back);
+    taskbar_draw(&back);
+    if (my + 16 > back.h - TASKBAR_H)
+        draw_cursor();
+    for (int y = back.h - TASKBAR_H; y < back.h; y++)
+        memcpy((void *)(fb.addr + (uint64_t)y * fb.pitch), back.px + y * back.w, back.w * 4);
+}
+
 static void wm_thread(void *arg) {
     (void)arg;
     for (;;) {
-        int changed = notification_tick() | taskbar_clock_changed();
-        if (dirty || changed) {
+        int notes = notification_tick();
+        int clock = taskbar_clock_changed();
+        if (dirty || notes || (clock && menu_is_open())) {
             wm_lock();
             dirty = 0;
             render();
+            wm_unlock();
+        } else if (clock) {
+            wm_lock();
+            render_taskbar();
             wm_unlock();
         }
         sleep(33);
@@ -333,7 +347,10 @@ int wm_user_create(int owner, const char *title, int w, int h) {
     for (int i = 0; i < w * h; i++)
         px[i] = rgb(245, 245, 245);
     wm_lock();
-    int x = 160 + (next_id * 37) % 300, y = 60 + (next_id * 29) % 200;
+    int users = 0;
+    for (int i = 0; i < window_count; i++)
+        users += all[i]->owner != 0;
+    int x = back.w - w - 40 - (users % 5) * 40, y = 30 + (users % 5) * 40;
     if (x + w > back.w)
         x = back.w - w;
     if (y + h + TITLE_H > back.h - TASKBAR_H)

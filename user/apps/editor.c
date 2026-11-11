@@ -150,6 +150,7 @@ int main(int argc, char **argv) {
         struct gui_event ev;
         if (gui_event(win, &ev, 60000) <= 0)
             continue;
+        for (;;) {
         if (ev.type == GUI_CLOSE)
             return 0;
         if (ev.type == GUI_RESIZE)
@@ -167,6 +168,9 @@ int main(int argc, char **argv) {
                 load();
             else if (ev.y > BAR)
                 cursor = pos_of(scroll + (ev.y - BAR - 4) / 16, (ev.x - 8 + 4) / 8);
+        }
+        if (gui_event(win, &ev, 0) <= 0)
+            break;
         }
     }
 }

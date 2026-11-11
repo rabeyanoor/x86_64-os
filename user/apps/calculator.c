@@ -139,6 +139,7 @@ int main(void) {
         struct gui_event ev;
         if (gui_event(win, &ev, 60000) <= 0)
             continue;
+        do {
         if (ev.type == GUI_CLOSE)
             return 0;
         if (ev.type == GUI_MOUSE) {
@@ -157,5 +158,6 @@ int main(void) {
             else if ((ev.key >= '0' && ev.key <= '9') || strchr("+-*/.%", ev.key))
                 press(key);
         }
+        } while (gui_event(win, &ev, 0) > 0);
     }
 }
