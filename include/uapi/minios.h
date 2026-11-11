@@ -108,3 +108,18 @@ struct mount_info {
     char target[64];
     char type[16];
 };
+
+#define SOCK_UDP 1
+#define SOCK_TCP 2
+
+struct net_info {
+    uint8_t mac[6];
+    uint8_t up, dhcp;
+    uint32_t ip, netmask, gateway, dns;
+    uint64_t rx_packets, tx_packets, rx_bytes, tx_bytes, dropped;
+};
+
+struct arp_info {
+    uint32_t ip;
+    uint8_t mac[6];
+};
