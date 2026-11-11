@@ -8,7 +8,7 @@ int main(int argc, char **argv) {
     int status = 0;
     char buf[512];
     for (int i = 1; i < argc; i++) {
-        int fd = open(argv[i]);
+        int fd = open(argv[i], O_READ);
         if (fd < 0) {
             printf("cat: %s: no such file\n", argv[i]);
             status = 1;

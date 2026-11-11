@@ -3,6 +3,8 @@
 enum {
     SYS_READ, SYS_WRITE, SYS_OPEN, SYS_CLOSE, SYS_EXIT, SYS_EXEC, SYS_WAIT,
     SYS_READDIR, SYS_SLEEP, SYS_GETPID, SYS_SBRK, SYS_UPTIME, SYS_MEMINFO,
+    SYS_MKDIR, SYS_UNLINK, SYS_CHDIR, SYS_GETCWD, SYS_STAT, SYS_PS, SYS_KILL,
+    SYS_POWER, SYS_SYSINFO,
 };
 
 static int64_t sys(uint64_t n, uint64_t a, uint64_t b, uint64_t c) {
@@ -13,7 +15,7 @@ static int64_t sys(uint64_t n, uint64_t a, uint64_t b, uint64_t c) {
 
 int64_t read(int fd, void *buf, uint64_t n) { return sys(SYS_READ, fd, (uint64_t)buf, n); }
 int64_t write(int fd, const void *buf, uint64_t n) { return sys(SYS_WRITE, fd, (uint64_t)buf, n); }
-int open(const char *path) { return sys(SYS_OPEN, (uint64_t)path, 0, 0); }
+int open(const char *path, int flags) { return sys(SYS_OPEN, (uint64_t)path, flags, 0); }
 int close(int fd) { return sys(SYS_CLOSE, fd, 0, 0); }
 int exec(const char *path, char *const argv[]) { return sys(SYS_EXEC, (uint64_t)path, (uint64_t)argv, 0); }
 int wait(int pid) { return sys(SYS_WAIT, pid, 0, 0); }
@@ -23,6 +25,15 @@ int getpid(void) { return sys(SYS_GETPID, 0, 0, 0); }
 void *sbrk(int64_t inc) { return (void *)sys(SYS_SBRK, inc, 0, 0); }
 uint64_t uptime_ms(void) { return sys(SYS_UPTIME, 0, 0, 0); }
 uint64_t free_kb(void) { return sys(SYS_MEMINFO, 0, 0, 0); }
+int mkdir(const char *path) { return sys(SYS_MKDIR, (uint64_t)path, 0, 0); }
+int unlink(const char *path) { return sys(SYS_UNLINK, (uint64_t)path, 0, 0); }
+int chdir(const char *path) { return sys(SYS_CHDIR, (uint64_t)path, 0, 0); }
+int getcwd(char *buf, uint64_t size) { return sys(SYS_GETCWD, (uint64_t)buf, size, 0); }
+int stat(const char *path, struct dirent *out) { return sys(SYS_STAT, (uint64_t)path, (uint64_t)out, 0); }
+int ps(struct proc_info *out, int max) { return sys(SYS_PS, (uint64_t)out, max, 0); }
+int kill(int pid) { return sys(SYS_KILL, pid, 0, 0); }
+int power(int what) { return sys(SYS_POWER, what, 0, 0); }
+int sysinfo(struct sys_info *out) { return sys(SYS_SYSINFO, (uint64_t)out, 0, 0); }
 
 void exit(int code) {
     sys(SYS_EXIT, code, 0, 0);
@@ -101,7 +112,7 @@ static void put(struct out *o, char c) {
     o->len++;
 }
 
-static void put_num(struct out *o, uint64_t v, int base, int neg, int width, char pad) {
+static void put_num(struct out *o, uint64_t v, int base, int neg, int width, char pad, int left) {
     char tmp[24];
     int n = 0;
     do {
@@ -110,10 +121,15 @@ static void put_num(struct out *o, uint64_t v, int base, int neg, int width, cha
     } while (v);
     if (neg)
         tmp[n++] = '-';
-    for (int i = n; i < width; i++)
-        put(o, pad);
+    int len = n;
+    if (!left)
+        for (int i = n; i < width; i++)
+            put(o, pad);
     while (n)
         put(o, tmp[--n]);
+    if (left)
+        for (int i = len; i < width; i++)
+            put(o, ' ');
 }
 
 int vsnprintf(char *buf, size_t size, const char *fmt, va_list ap) {
@@ -134,14 +150,14 @@ int vsnprintf(char *buf, size_t size, const char *fmt, va_list ap) {
         switch (*fmt) {
         case 'd': {
             int64_t v = lng ? va_arg(ap, int64_t) : va_arg(ap, int);
-            put_num(&o, v < 0 ? -(uint64_t)v : (uint64_t)v, 10, v < 0, width, pad);
+            put_num(&o, v < 0 ? -(uint64_t)v : (uint64_t)v, 10, v < 0, width, pad, left);
             break;
         }
         case 'u':
-            put_num(&o, lng ? va_arg(ap, uint64_t) : va_arg(ap, unsigned), 10, 0, width, pad);
+            put_num(&o, lng ? va_arg(ap, uint64_t) : va_arg(ap, unsigned), 10, 0, width, pad, left);
             break;
         case 'x':
-            put_num(&o, lng ? va_arg(ap, uint64_t) : va_arg(ap, unsigned), 16, 0, width, pad);
+            put_num(&o, lng ? va_arg(ap, uint64_t) : va_arg(ap, unsigned), 16, 0, width, pad, left);
             break;
         case 'c':
             put(&o, (char)va_arg(ap, int));

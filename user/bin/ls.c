@@ -1,7 +1,7 @@
 #include "../lib/libc.h"
 
 int main(int argc, char **argv) {
-    const char *dir = argc > 1 ? argv[1] : "/";
+    const char *dir = argc > 1 ? argv[1] : ".";
     struct dirent d;
     uint64_t i = 0;
     int r;
