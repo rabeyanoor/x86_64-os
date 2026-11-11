@@ -12,6 +12,8 @@
 #include <arch/cpu.h>
 #include <lib/string.h>
 #include <net/net.h>
+#include <gui/window_manager.h>
+#include <gui/notification.h>
 
 #define MAX_PROCS 64
 
@@ -436,7 +438,49 @@ static int64_t sys_arptable(struct syscall_frame *f) {
     return r;
 }
 
+static int64_t sys_win_create(struct syscall_frame *f) {
+    char title[32];
+    int r = user_string(f->rdi, title, sizeof title);
+    if (r == -EINVAL) {
+        title[sizeof title - 1] = 0;
+        r = 0;
+    }
+    return r ? r : wm_user_create(cur()->pid, title, (int)f->rsi, (int)f->rdx);
+}
+
+static int64_t sys_win_update(struct syscall_frame *f) {
+    int w = (int)f->rdx, h = (int)f->r10;
+    if (w <= 0 || h <= 0 || w > 4096 || h > 4096)
+        return -EINVAL;
+    if (!user_check(f->rsi, (uint64_t)w * h * 4, 0))
+        return -EFAULT;
+    return wm_user_update(cur()->pid, (int)f->rdi, (const uint32_t *)f->rsi, w, h);
+}
+
+static int64_t sys_win_event(struct syscall_frame *f) {
+    struct gui_event ev;
+    int timeout = f->rdx > 60000 ? 60000 : (int)f->rdx;
+    int r = wm_user_event(cur()->pid, (int)f->rdi, &ev, timeout);
+    if (r == 1 && copy_to_user(f->rsi, &ev, sizeof ev))
+        return -EFAULT;
+    return r;
+}
+
+static int64_t sys_notify(struct syscall_frame *f) {
+    char text[60];
+    int r = user_string(f->rdi, text, sizeof text);
+    if (r == -EINVAL) {
+        text[sizeof text - 1] = 0;
+        r = 0;
+    }
+    if (!r)
+        notify("%s", text);
+    return r;
+}
+
 const syscall_fn syscall_table[SYS_COUNT] = {
+    [SYS_WIN_CREATE] = sys_win_create, [SYS_WIN_UPDATE] = sys_win_update,
+    [SYS_WIN_EVENT] = sys_win_event, [SYS_NOTIFY] = sys_notify,
     [SYS_NETINFO] = sys_netinfo, [SYS_PING] = sys_ping, [SYS_RESOLVE] = sys_resolve,
     [SYS_SOCKET] = sys_socket, [SYS_CONNECT] = sys_connect, [SYS_SEND] = sys_send,
     [SYS_RECV] = sys_recv, [SYS_SOCKCLOSE] = sys_sockclose, [SYS_ARPTABLE] = sys_arptable,
