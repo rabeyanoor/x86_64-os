@@ -27,6 +27,7 @@
 #include <gui/wm.h>
 #include <gui/term.h>
 #include <gui/apps.h>
+#include <arch/x86_64/power.h>
 
 __attribute__((used, section(".limine_requests")))
 static volatile uint64_t limine_base_revision[] = LIMINE_BASE_REVISION(6);
@@ -73,6 +74,17 @@ static void worker(void *arg) {
         sleep(n == 1 ? 100 : 250);
     }
 }
+
+static struct window *win_term, *win_files, *win_sysinfo, *win_taskmgr, *win_calc, *win_editor;
+
+static void open_term(void) { wm_show(win_term); }
+static void open_files(void) { wm_show(win_files); }
+static void open_editor(void) { wm_show(win_editor); }
+static void open_calc(void) { wm_show(win_calc); }
+static void open_taskmgr(void) { wm_show(win_taskmgr); }
+static void open_sysinfo(void) { wm_show(win_sysinfo); }
+static void do_reboot(void) { power_reboot(); }
+static void do_shutdown(void) { power_shutdown(); }
 
 void kmain(void) {
     if (LIMINE_BASE_REVISION_SUPPORTED(limine_base_revision) == false)
@@ -124,14 +136,6 @@ void kmain(void) {
     thread_create("worker2", worker, (void *)2);
 
     tty_init();
-    wm_init();
-    sysinfo_create(fb.width - 300, 40);
-    files_create(fb.width - 330, 220);
-    term_create(30, 30, 80, 26);
-    kprintf("[OK] Window manager\n");
-    console_hook = term_console_putc;
-    wm_start();
-
     syscall_init();
     if (module_request.response && module_request.response->module_count > 0) {
         struct limine_file *m = module_request.response->modules[0];
@@ -139,6 +143,29 @@ void kmain(void) {
     } else {
         vfs_init(0, 0);
     }
+
+    wm_init();
+    win_sysinfo = sysinfo_create(fb.width - 300, 40);
+    win_files = files_create(fb.width - 330, 200);
+    win_taskmgr = taskmgr_create(380, 120);
+    win_calc = calc_create(700, 300);
+    win_editor = editor_create(300, 160, "/home/user/notes.txt");
+    win_term = term_create(30, 30, 80, 26);
+    wm_hide(win_taskmgr);
+    wm_hide(win_calc);
+    wm_hide(win_editor);
+    wm_menu_add("Terminal", open_term);
+    wm_menu_add("Files", open_files);
+    wm_menu_add("Text Editor", open_editor);
+    wm_menu_add("Calculator", open_calc);
+    wm_menu_add("Task Manager", open_taskmgr);
+    wm_menu_add("System Info", open_sysinfo);
+    wm_menu_add("Reboot", do_reboot);
+    wm_menu_add("Shut down", do_shutdown);
+    kprintf("[OK] Window manager\n");
+    console_hook = term_console_putc;
+    wm_start();
+
     const char *sh_argv[] = { "sh" };
     if (process_spawn("/bin/sh", 1, sh_argv) < 0)
         kprintf("[FAIL] could not start /bin/sh\n");
