@@ -33,6 +33,7 @@ struct process {
 };
 
 int process_spawn(const char *path, int argc, const char *const *argv);
+int process_spawn_as(const char *path, int argc, const char *const *argv, int uid, const char *cwd);
 int process_execve(struct syscall_frame *f, const char *path, int argc, const char *const *argv);
 int process_wait(int pid, int *status, int nohang);
 int process_fork(struct syscall_frame *f);

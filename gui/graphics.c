@@ -1,5 +1,6 @@
 #include <gui/graphics.h>
 #include <gui/font.h>
+#include <lib/string.h>
 
 void gfx_clip(struct surface *s, int x, int y, int w, int h) {
     s->cx0 = x < 0 ? 0 : x;
@@ -59,4 +60,26 @@ void gfx_vgradient(struct surface *s, int x, int y, int w, int h, uint32_t top, 
         int b = (top & 0xFF) + (((int)(bottom & 0xFF) - (int)(top & 0xFF)) * i) / h;
         gfx_fill(s, x, y + i, w, 1, rgb(r, g, b));
     }
+}
+
+void gfx_blit(struct surface *s, int x, int y, const uint32_t *px, int w, int h) {
+    for (int row = 0; row < h; row++) {
+        int ty = y + row;
+        if (ty < s->cy0 || ty >= s->cy1)
+            continue;
+        int x0 = x < s->cx0 ? s->cx0 : x;
+        int x1 = x + w > s->cx1 ? s->cx1 : x + w;
+        if (x1 > x0)
+            memcpy(s->px + ty * s->w + x0, px + row * w + (x0 - x), (uint64_t)(x1 - x0) * 4);
+    }
+}
+
+void gfx_icon(struct surface *s, int x, int y, const uint32_t *px, int size) {
+    for (int row = 0; row < size; row++)
+        for (int col = 0; col < size; col++) {
+            uint32_t c = px[row * size + col];
+            int tx = x + col, ty = y + row;
+            if (c != 0xFF000000u && tx >= s->cx0 && tx < s->cx1 && ty >= s->cy0 && ty < s->cy1)
+                s->px[ty * s->w + tx] = c;
+        }
 }

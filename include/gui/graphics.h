@@ -19,3 +19,5 @@ void gfx_frame(struct surface *s, int x, int y, int w, int h, uint32_t c);
 void gfx_char(struct surface *s, int x, int y, char ch, uint32_t fg);
 void gfx_text(struct surface *s, int x, int y, const char *str, uint32_t fg);
 void gfx_vgradient(struct surface *s, int x, int y, int w, int h, uint32_t top, uint32_t bottom);
+void gfx_blit(struct surface *s, int x, int y, const uint32_t *px, int w, int h);
+void gfx_icon(struct surface *s, int x, int y, const uint32_t *px, int size);

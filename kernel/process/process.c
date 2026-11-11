@@ -11,6 +11,7 @@
 #include <kernel/printk.h>
 #include <drivers/timer.h>
 #include <net/net.h>
+#include <gui/window_manager.h>
 
 static struct process *procs;
 static int next_pid = 1;
@@ -126,6 +127,10 @@ static void link_process(struct process *p, thread_fn fn) {
 }
 
 int process_spawn(const char *path, int argc, const char *const *argv) {
+    return process_spawn_as(path, argc, argv, -1, 0);
+}
+
+int process_spawn_as(const char *path, int argc, const char *const *argv, int uid, const char *cwd) {
     struct image img;
     int r = load_image(path, argc, argv, &img);
     if (r)
@@ -135,14 +140,14 @@ int process_spawn(const char *path, int argc, const char *const *argv) {
         vmm_free_space(img.pml4);
         return -ENOMEM;
     }
-    struct process *parent = process_current();
+    struct process *parent = uid < 0 ? process_current() : 0;
     set_name(p, path);
     p->pml4 = img.pml4;
     p->heap_start = p->brk = (img.top + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
     p->ppid = parent ? parent->pid : 0;
-    p->uid = parent ? parent->uid : UID_ROOT;
+    p->uid = uid >= 0 ? (uint32_t)uid : parent ? parent->uid : UID_ROOT;
     p->priority = parent ? parent->priority : 3;
-    strcpy(p->cwd, parent ? parent->cwd : "/");
+    strcpy(p->cwd, cwd ? cwd : parent ? parent->cwd : "/");
     p->entry = img.entry;
     p->user_rsp = img.rsp;
     p->argc = argc;
@@ -279,6 +284,7 @@ void process_exit(int code) {
         p->fds[i] = 0;
     }
     socket_close_owner(p->pid);
+    wm_destroy_owner(p->pid);
     sched_account_exit(thread_current());
     cli();
     p->cpu_ms = thread_current()->ticks * 1000 / PIT_HZ;
