@@ -11,7 +11,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (kill(pid) < 0) {
-        printf("kill: no process %d\n", pid);
+        printf("kill: %d: %s\n", pid, strerror(errno));
         return 1;
     }
     printf("kill: process %d terminated\n", pid);

@@ -16,7 +16,7 @@ int main(int argc, char **argv) {
     }
     int fd = open(argv[first], flags);
     if (fd < 0) {
-        printf("write: cannot open %s\n", argv[first]);
+        printf("write: cannot open %s: %s\n", argv[first], strerror(errno));
         return 1;
     }
     for (int i = first + 1; i < argc; i++) {

@@ -8,7 +8,7 @@ int main(int argc, char **argv) {
     int status = 0;
     for (int i = 1; i < argc; i++) {
         if (mkdir(argv[i]) < 0) {
-            printf("mkdir: cannot create %s\n", argv[i]);
+            printf("mkdir: cannot create %s: %s\n", argv[i], strerror(errno));
             status = 1;
         }
     }

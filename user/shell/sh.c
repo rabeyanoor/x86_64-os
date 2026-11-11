@@ -32,26 +32,35 @@ static void help(void) {
     puts("  clear       Clear terminal");
     puts("  echo        Print text");
     puts("  pwd         Show current directory");
-    puts("  ls          List directory");
+    puts("  ls          List directory (ls -l for details)");
     puts("  cd          Change directory");
     puts("  mkdir       Create directory");
     puts("  touch       Create file");
     puts("  cat         Read file");
-    puts("  write       Write file: write <file> \"text\"");
-    puts("  cp          Copy file: cp <from> <to>");
+    puts("  write       Write file: write <file> \"text\" (-a appends)");
+    puts("  cp          Copy file");
     puts("  rm          Delete file or empty directory");
-    puts("  df          Show RAM and disk usage");
+    puts("  chmod       Change file mode: chmod 644 <file>");
+    puts("  stat        Show file metadata");
     puts("  ps          List processes");
     puts("  kill        Terminate a process: kill <pid>");
+    puts("  nice        Change priority: nice <pid> <0-7>");
+    puts("  top         Resource monitoring");
     puts("  meminfo     Show memory usage");
     puts("  sysinfo     Show system information");
     puts("  schedinfo   Show scheduler information");
+    puts("  sched       Change scheduling policy: sched mlfq");
     puts("  uptime      Show running time");
+    puts("  mount       List or mount file systems");
+    puts("  umount      Unmount a file system");
+    puts("  df          Show RAM and disk usage");
+    puts("  whoami      Show the current user");
+    puts("  sleep       Wait: sleep <seconds> (add & to run in background)");
     puts("  reboot      Restart system");
     puts("  shutdown    Power off");
-    puts("  sleep       Wait: sleep <seconds>   (add & to run in background)");
-    puts("\nFiles under /disk are saved on the virtual disk and survive a reboot.");
-    puts("Test programs: hello, crash, stress [n], forktest, fpu [n]");
+    puts("  exit        Leave the shell (init starts a new one)");
+    puts("\nTests and tools: memtest, schedtest, schedsim, sectest, bench, forktest,");
+    puts("fpu, hello, crash, stress");
 }
 
 static void show_motd(void) {
@@ -73,6 +82,9 @@ int main(void) {
 
     show_motd();
     for (;;) {
+        int done, status;
+        while ((done = waitpid(-1, &status, WNOHANG)) > 0)
+            printf("[%d] done, exit %d\n", done, status);
         if (getcwd(cwd, sizeof cwd) < 0)
             strcpy(cwd, "?");
         printf("minios> ");
@@ -91,9 +103,9 @@ int main(void) {
         } else if (strcmp(argv[0], "cd") == 0) {
             const char *dir = argc > 1 ? argv[1] : "/home/user";
             if (chdir(dir) < 0)
-                printf("cd: %s: no such directory\n", dir);
+                printf("cd: %s: %s\n", dir, errno == ENOENT ? "no such directory" : strerror(errno));
         } else if (strcmp(argv[0], "exit") == 0) {
-            puts("the shell keeps running; use shutdown to power off");
+            return 0;
         } else {
             int background = 0;
             if (argc > 1 && strcmp(argv[argc - 1], "&") == 0) {
@@ -106,14 +118,18 @@ int main(void) {
                 snprintf(path, sizeof path, "/bin/%s", argv[0]);
             int pid = exec(path, argv);
             if (pid < 0) {
-                printf("%s: command not found\n", argv[0]);
+                if (errno == ENOENT)
+                    printf("%s: command not found\n", argv[0]);
+                else
+                    printf("%s: %s\n", argv[0], strerror(errno));
                 continue;
             }
             if (background) {
                 printf("[%d] running in the background\n", pid);
                 continue;
             }
-            int code = wait(pid);
+            int code = 0;
+            waitpid(pid, &code, 0);
             if (code != 0)
                 printf("[exit %d]\n", code);
         }

@@ -1,0 +1,5 @@
+hostname=minios
+user=user
+timezone=UTC+6
+scheduler=rr
+quantum_ms=10

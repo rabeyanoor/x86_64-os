@@ -10,7 +10,7 @@ int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         int fd = open(argv[i], O_READ);
         if (fd < 0) {
-            printf("cat: %s: no such file\n", argv[i]);
+            printf("cat: %s: %s\n", argv[i], strerror(errno));
             status = 1;
             continue;
         }
