@@ -38,6 +38,8 @@ ULIB := build/user/crt0.o $(patsubst user/%.c,build/user/%.o,$(ULIBSRCS)) build/
 UPROGS := $(patsubst user/apps/%.c,build/initrd/bin/%,$(wildcard user/apps/*.c)) build/initrd/bin/shell
 UFILES := $(patsubst user/rootfs/%,build/initrd/%,$(shell find user/rootfs -type f))
 INITRD := build/initrd.tar
+PKGS := $(notdir $(wildcard user/packages/*))
+PKGFILES := $(patsubst %,build/initrd/var/pkg/%.pkg,$(PKGS))
 
 .PHONY: all kernel user iso disk run run-bios debug test bench clean distclean
 
@@ -95,7 +97,14 @@ build/initrd/%: user/rootfs/%
 	@mkdir -p $(dir $@)
 	cp $< $@
 
-$(INITRD): $(UPROGS) $(UFILES)
+.SECONDEXPANSION:
+build/initrd/var/pkg/%.pkg: user/packages/%/package.txt $$(wildcard user/packages/$$*/*.c) $(ULIB) user/linker.ld
+	@mkdir -p build/pkg/$*/bin $(dir $@)
+	$(CC) $(filter-out -MMD -MP,$(UCFLAGS)) $(ULDFLAGS) $(ULIB) $(filter %.c,$^) -o build/pkg/$*/bin/$*
+	cp $< build/pkg/$*/MANIFEST
+	tar --format=ustar --owner=0 --group=0 -C build/pkg/$* -cf $@ MANIFEST bin/$*
+
+$(INITRD): $(UPROGS) $(UFILES) $(PKGFILES)
 	tar --format=ustar --owner=0 --group=0 -C build/initrd -cf $@ .
 
 $(LIMINE)/limine:

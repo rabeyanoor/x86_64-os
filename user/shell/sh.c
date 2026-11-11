@@ -55,12 +55,13 @@ static void help(void) {
     puts("  umount      Unmount a file system");
     puts("  df          Show RAM and disk usage");
     puts("  whoami      Show the current user");
+    puts("  pkg         Package manager: pkg list | install | remove | info");
     puts("  sleep       Wait: sleep <seconds> (add & to run in background)");
     puts("  reboot      Restart system");
     puts("  shutdown    Power off");
     puts("  exit        Leave the shell (init starts a new one)");
     puts("\nTests and tools: memtest, schedtest, schedsim, sectest, bench, forktest,");
-    puts("fpu, hello, crash, stress");
+    puts("threads, deadlock, fpu, hello, crash, stress");
 }
 
 static void show_motd(void) {
@@ -112,10 +113,14 @@ int main(void) {
                 argv[--argc] = 0;
                 background = 1;
             }
-            if (argv[0][0] == '/')
+            struct dirent st;
+            if (strchr(argv[0], '/')) {
                 snprintf(path, sizeof path, "%s", argv[0]);
-            else
+            } else {
                 snprintf(path, sizeof path, "/bin/%s", argv[0]);
+                if (stat(path, &st) < 0)
+                    snprintf(path, sizeof path, "/usr/local/bin/%s", argv[0]);
+            }
             int pid = exec(path, argv);
             if (pid < 0) {
                 if (errno == ENOENT)

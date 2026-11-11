@@ -343,7 +343,8 @@ void vfs_init(const void *initrd, uint64_t size) {
         { "/bin", 0755, UID_ROOT }, { "/boot", 0755, UID_ROOT }, { "/dev", 0755, UID_ROOT },
         { "/etc", 0755, UID_ROOT }, { "/home", 0755, UID_ROOT }, { "/home/user", 0755, UID_USER },
         { "/home/user/documents", 0755, UID_USER }, { "/tmp", 0777, UID_ROOT },
-        { "/disk", 0777, UID_ROOT },
+        { "/disk", 0777, UID_ROOT }, { "/usr", 0755, UID_ROOT }, { "/usr/local", 0755, UID_USER },
+        { "/usr/local/bin", 0755, UID_USER }, { "/var", 0755, UID_ROOT },
     };
     for (unsigned i = 0; i < sizeof dirs / sizeof *dirs; i++)
         ramfs_mknod(root, dirs[i].path, DT_DIR, dirs[i].mode, dirs[i].uid, 0, 0);
