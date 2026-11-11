@@ -99,5 +99,7 @@ void interrupt_dispatch(struct regs *r) {
         pic_eoi(irq);
         if (irq_handlers[irq])
             irq_handlers[irq](r);
+        if ((r->cs & 3) && process_current() && process_current()->killed)
+            process_exit(-9);
     }
 }

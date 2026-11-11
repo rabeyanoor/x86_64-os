@@ -8,6 +8,7 @@
 #include <mm/heap.h>
 #include <lib/string.h>
 #include <lib/kprintf.h>
+#include <drivers/pit.h>
 
 #define STACK_TOP   0x00007FFFFFFFE000UL
 #define STACK_PAGES 16
@@ -17,7 +18,8 @@ static struct process *procs;
 static int next_pid = 1;
 
 struct process *process_current(void) {
-    return thread_current()->proc;
+    struct thread *t = thread_current();
+    return t ? t->proc : 0;
 }
 
 static void user_start(void *arg) {
@@ -106,6 +108,10 @@ int process_spawn(const char *path, int argc, const char *const *argv) {
             base = c + 1;
     strncpy(p->name, base, sizeof p->name - 1);
     p->brk = top;
+    struct process *parent = process_current();
+    p->ppid = parent ? parent->pid : 0;
+    p->priority = 1;
+    strcpy(p->cwd, parent ? parent->cwd : "/home/user");
     p->entry = entry;
     p->user_rsp = rsp;
     p->argc = argc;
@@ -161,4 +167,48 @@ void process_exit(int code) {
     p->exited = 1;
     sem_post(&p->done);
     thread_exit();
+}
+
+int process_list(struct proc_info *out, int max) {
+    uint64_t flags = irq_save();
+    int n = 0;
+    for (struct process *p = procs; p && n < max; p = p->next) {
+        if (p->exited)
+            continue;
+        out[n].pid = p->pid;
+        out[n].ppid = p->ppid;
+        strncpy(out[n].name, p->name, sizeof out[n].name - 1);
+        out[n].name[sizeof out[n].name - 1] = 0;
+        out[n].state = p->thread ? p->thread->state : 0;
+        out[n].priority = p->priority;
+        out[n].cpu_ms = p->thread ? p->thread->ticks * (1000 / PIT_HZ) : 0;
+        n++;
+    }
+    irq_restore(flags);
+    return n;
+}
+
+int process_count(void) {
+    uint64_t flags = irq_save();
+    int n = 0;
+    for (struct process *p = procs; p; p = p->next)
+        if (!p->exited)
+            n++;
+    irq_restore(flags);
+    return n;
+}
+
+int process_kill(int pid) {
+    uint64_t flags = irq_save();
+    int r = -1;
+    for (struct process *p = procs; p; p = p->next) {
+        if (p->pid == pid && !p->exited) {
+            p->killed = 1;
+            if (p->thread && p->thread->state == THREAD_SLEEPING)
+                p->thread->state = THREAD_READY;
+            r = 0;
+        }
+    }
+    irq_restore(flags);
+    return r;
 }
