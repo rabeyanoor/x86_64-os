@@ -17,6 +17,7 @@ struct thread {
     struct thread *next;
     struct thread *wait_next;
     struct process *proc;
+    uint64_t ticks;
 };
 
 typedef void (*thread_fn)(void *arg);
@@ -31,3 +32,4 @@ void yield(void);
 void sleep(uint64_t ms);
 void thread_block(void);
 void thread_unblock(struct thread *t);
+void sched_stats(uint64_t *switches, uint64_t *threads, uint64_t *quantum_ms);

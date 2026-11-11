@@ -22,6 +22,7 @@ static struct thread *zombie;
 static uint64_t next_id;
 static uint64_t slice_left = SLICE_TICKS;
 static int started;
+static uint64_t switches;
 
 static void idle(void *arg) {
     (void)arg;
@@ -38,7 +39,7 @@ void sched_init(void) {
     current = t;
     idle_thread = thread_create("idle", idle, 0);
     started = 1;
-    kprintf("sched: round robin, %d ms slices\n", SLICE_TICKS * 1000 / PIT_HZ);
+    kprintf("[OK] Scheduler: Round Robin, %d ms quantum\n", SLICE_TICKS * 1000 / PIT_HZ);
 }
 
 struct thread *thread_create(const char *name, thread_fn fn, void *arg) {
@@ -126,6 +127,7 @@ void schedule(void) {
         syscall_set_kernel_stack(next->stack_top);
     }
     vmm_switch(next->proc ? next->proc->pml4 : vmm_kernel_pml4());
+    switches++;
     switch_context(&prev->rsp, next->rsp);
     reap();
 }
@@ -134,6 +136,7 @@ void sched_tick(struct regs *r) {
     (void)r;
     if (!started)
         return;
+    current->ticks++;
     if (--slice_left == 0 || current == idle_thread)
         schedule();
 }
@@ -171,4 +174,18 @@ void thread_exit(void) {
     zombie = current;
     schedule();
     panic("thread_exit: dead thread was scheduled");
+}
+
+void sched_stats(uint64_t *sw, uint64_t *threads, uint64_t *quantum_ms) {
+    uint64_t flags = irq_save();
+    uint64_t n = 0;
+    struct thread *t = current;
+    do {
+        n++;
+        t = t->next;
+    } while (t != current);
+    *sw = switches;
+    *threads = n;
+    *quantum_ms = SLICE_TICKS * 1000 / PIT_HZ;
+    irq_restore(flags);
 }
