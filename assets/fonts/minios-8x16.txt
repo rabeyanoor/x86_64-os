@@ -1,6 +1,3 @@
-# MiniOS 8x16 bitmap font, characters 32-126.
-# Each glyph: a line 'char N', then 16 rows of 8 pixels ('#' on, '.' off).
-
 char 32
 ........
 ........

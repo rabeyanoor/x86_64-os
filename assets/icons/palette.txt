@@ -1,4 +1,3 @@
-# Icon palette: one character per colour, '.' is transparent.
 K 101418
 W f5f7fa
 w c8d0dc
