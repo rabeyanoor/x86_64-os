@@ -2,11 +2,15 @@
 
 #include <stdint.h>
 #include <gui/graphics.h>
+#include <uapi/minios.h>
 
-#define TITLE_H 22
-#define TASKBAR_H 28
+#define TITLE_H     22
+#define TASKBAR_H   30
+#define MAX_WINDOWS 24
+#define WIN_EVENTS  32
 
 struct window {
+    int id;
     int x, y, w, h;
     char title[32];
     int visible;
@@ -14,19 +18,41 @@ struct window {
     void (*key)(struct window *win, int key);
     void (*click)(struct window *win, int x, int y);
     void (*resize)(struct window *win);
-    int resizable, min_w, min_h;
     void *data;
     struct window *above;
+    int resizable, min_w, min_h;
+    int owner;
+    uint32_t *content;
+    int cw, ch;
+    struct gui_event events[WIN_EVENTS];
+    int ev_head, ev_count;
 };
 
 void wm_init(void);
 void wm_start(void);
 struct window *wm_create(const char *title, int x, int y, int w, int h);
 void wm_show(struct window *win);
+void wm_hide(struct window *win);
+void wm_toggle(struct window *win);
+void wm_destroy(struct window *win);
 void wm_mouse(int dx, int dy, uint8_t buttons);
 void wm_key(int key);
 void wm_lock(void);
 void wm_unlock(void);
 void wm_dirty(void);
-void wm_menu_add(const char *label, void (*action)(void));
-void wm_hide(struct window *win);
+void wm_screen(int *w, int *h);
+int wm_window_count(void);
+struct window *wm_window(int index);
+struct window *wm_focus(void);
+
+int wm_user_create(int owner, const char *title, int w, int h);
+int wm_user_update(int owner, int id, const uint32_t *pixels, int w, int h);
+int wm_user_event(int owner, int id, struct gui_event *out, int timeout_ms);
+void wm_destroy_owner(int owner);
+
+void window_draw(struct window *w, struct surface *back, int focused);
+int window_hit_close(struct window *w, int x, int y);
+int window_hit_grip(struct window *w, int x, int y);
+int window_hit_title(struct window *w, int x, int y);
+void window_push_event(struct window *w, const struct gui_event *ev);
+int window_set_size(struct window *w, int width, int height);

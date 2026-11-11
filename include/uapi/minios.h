@@ -123,3 +123,17 @@ struct arp_info {
     uint32_t ip;
     uint8_t mac[6];
 };
+
+enum { GUI_NONE, GUI_KEY, GUI_MOUSE, GUI_CLOSE, GUI_RESIZE };
+
+#define GK_UP    0x100
+#define GK_DOWN  0x101
+#define GK_LEFT  0x102
+#define GK_RIGHT 0x103
+
+struct gui_event {
+    int type;
+    int key;
+    int x, y;
+    int w, h;
+};
