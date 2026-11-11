@@ -160,6 +160,12 @@ class Machine:
         self.monitor("mouse_button 1", 0.05)
         self.monitor("mouse_button 0", 1.0)
 
+    def press(self):
+        self.monitor("mouse_button 1", 0.2)
+
+    def release(self):
+        self.monitor("mouse_button 0", 0.4)
+
     def screendump(self, path):
         self.monitor("screendump " + path, 1.0)
 
