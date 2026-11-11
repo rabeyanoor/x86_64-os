@@ -24,6 +24,66 @@ static struct window *dragging;
 static int drag_dx, drag_dy;
 static int last_second = -1;
 
+#define MENU_MAX 12
+#define MENU_W 200
+#define MENU_ITEM_H 26
+
+struct menu_item {
+    const char *label;
+    void (*action)(void);
+};
+
+static struct menu_item menu[MENU_MAX];
+static int menu_count;
+static int menu_open;
+
+void wm_menu_add(const char *label, void (*action)(void)) {
+    if (menu_count < MENU_MAX) {
+        menu[menu_count].label = label;
+        menu[menu_count].action = action;
+        menu_count++;
+    }
+}
+
+static int menu_top(void) {
+    return back.h - TASKBAR_H - menu_count * MENU_ITEM_H - 30;
+}
+
+static void draw_menu(void) {
+    int y = menu_top();
+    int h = menu_count * MENU_ITEM_H + 30;
+    gfx_fill(&back, 4 + 4, y + 4, MENU_W, h, rgb(10, 20, 35));
+    gfx_fill(&back, 4, y, MENU_W, h, rgb(245, 246, 250));
+    gfx_vgradient(&back, 4, y, MENU_W, 26, rgb(70, 130, 220), rgb(35, 85, 170));
+    gfx_text(&back, 14, y + 5, "x86_64-os", rgb(255, 255, 255));
+    for (int i = 0; i < menu_count; i++) {
+        int iy = y + 30 + i * MENU_ITEM_H;
+        int hover = mx >= 4 && mx < 4 + MENU_W && my >= iy && my < iy + MENU_ITEM_H;
+        if (hover)
+            gfx_fill(&back, 6, iy, MENU_W - 4, MENU_ITEM_H, rgb(200, 215, 240));
+        gfx_text(&back, 18, iy + 5, menu[i].label, rgb(25, 30, 40));
+    }
+    gfx_frame(&back, 3, y - 1, MENU_W + 2, h + 2, rgb(20, 30, 50));
+}
+
+static int menu_click(void) {
+    int y = menu_top() + 30;
+    if (mx < 4 || mx >= 4 + MENU_W || my < y || my >= y + menu_count * MENU_ITEM_H)
+        return 0;
+    int i = (my - y) / MENU_ITEM_H;
+    menu_open = 0;
+    if (menu[i].action)
+        menu[i].action();
+    return 1;
+}
+
+void wm_hide(struct window *win) {
+    win->visible = 0;
+    if (focus == win)
+        focus = 0;
+    dirty = 1;
+}
+
 static const char *cursor_shape[16] = {
     "X          ", "XX         ", "X.X        ", "X..X       ",
     "X...X      ", "X....X     ", "X.....X    ", "X......X   ",
@@ -162,6 +222,8 @@ static void render(void) {
         if (w->visible)
             draw_window(w);
     draw_taskbar();
+    if (menu_open)
+        draw_menu();
     draw_cursor();
     for (int y = 0; y < back.h; y++)
         memcpy((void *)(fb.addr + (uint64_t)y * fb.pitch), back.px + y * back.w, back.w * 4);
@@ -231,6 +293,14 @@ void wm_mouse(int dx, int dy, uint8_t buttons) {
     }
     if (released)
         dragging = 0;
+    if (pressed && menu_open && menu_click()) {
+        pressed = 0;
+    } else if (pressed && my >= back.h - TASKBAR_H && mx < 100) {
+        menu_open = !menu_open;
+        pressed = 0;
+    } else if (pressed) {
+        menu_open = 0;
+    }
     if (pressed) {
         if (my >= back.h - TASKBAR_H) {
             taskbar_click(mx);

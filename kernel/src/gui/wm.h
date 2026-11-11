@@ -26,3 +26,5 @@ void wm_key(int key);
 void wm_lock(void);
 void wm_unlock(void);
 void wm_dirty(void);
+void wm_menu_add(const char *label, void (*action)(void));
+void wm_hide(struct window *win);
