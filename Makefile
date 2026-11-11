@@ -33,7 +33,7 @@ UPROGS := $(patsubst user/bin/%.c,build/initrd/bin/%,$(wildcard user/bin/*.c))
 UFILES := $(patsubst user/etc/%,build/initrd/etc/%,$(wildcard user/etc/*))
 INITRD := build/initrd.tar
 
-.PHONY: all kernel user iso run run-bios clean distclean
+.PHONY: all kernel user iso run run-bios debug test clean distclean
 
 all: iso
 kernel: $(KERNEL)
@@ -106,6 +106,13 @@ run: $(ISO) $(OVMF)
 
 run-bios: $(ISO)
 	$(QEMU) $(QEMUFLAGS) -cdrom $(ISO) -boot d
+
+debug: $(ISO)
+	@echo "QEMU is waiting for gdb: run  gdb build/kernel.elf -ex 'target remote :1234'"
+	$(QEMU) $(QEMUFLAGS) -cdrom $(ISO) -boot d -s -S
+
+test: $(ISO)
+	python3 tests/run_tests.py
 
 clean:
 	rm -rf build/obj build/iso build/user build/initrd $(INITRD) $(KERNEL) $(ISO)
