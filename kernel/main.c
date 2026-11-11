@@ -13,6 +13,7 @@
 #include <drivers/virtio_blk.h>
 #include <fs/fat32.h>
 #include <net/net.h>
+#include <drivers/usb.h>
 #include <arch/gdt.h>
 #include <arch/idt.h>
 #include <arch/pic.h>
@@ -146,9 +147,13 @@ void kmain(void) {
     pit_init();
     kprintf("[OK] Timer initialized (%d Hz)\n", PIT_HZ);
 
-    keyboard_init();
-    mouse_init();
-    kprintf("[OK] PS/2 keyboard and mouse\n");
+    if (ps2_present()) {
+        keyboard_init();
+        mouse_init();
+        kprintf("[OK] PS/2 keyboard and mouse\n");
+    } else {
+        kprintf("[--] No PS/2 controller, using USB input only\n");
+    }
 
     cpu_init();
     sched_init();
@@ -160,6 +165,8 @@ void kmain(void) {
         blk_init();
     if (!boot_flag_off("net"))
         net_init();
+    if (!boot_flag_off("usb"))
+        usb_init();
     tty_init();
     syscall_init();
     vfs_init(bi->initrd, bi->initrd_size);

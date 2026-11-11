@@ -77,6 +77,7 @@ int mutex_create(void) { return sys(SYS_MUTEX_CREATE, 0, 0, 0); }
 int mutex_lock(int m) { return sys(SYS_MUTEX_LOCK, m, 0, 0); }
 int mutex_unlock(int m) { return sys(SYS_MUTEX_UNLOCK, m, 0, 0); }
 int mutex_destroy(int m) { return sys(SYS_MUTEX_DESTROY, m, 0, 0); }
+int usbinfo(int index, struct usb_info *out) { return sys(SYS_USBINFO, index, (uint64_t)out, 0); }
 int gettid(void) { return sys(SYS_GETTID, 0, 0, 0); }
 
 void thread_exit(int code) {

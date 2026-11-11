@@ -15,6 +15,7 @@
 #include <gui/window_manager.h>
 #include <gui/notification.h>
 #include <sync/umutex.h>
+#include <drivers/usb.h>
 
 #define MAX_PROCS 64
 
@@ -505,7 +506,27 @@ static int64_t sys_gettid(struct syscall_frame *f) {
     return thread_current()->tid;
 }
 
+static int64_t sys_usbinfo(struct syscall_frame *f) {
+    const struct usb_device *d = usb_get((int)f->rdi);
+    if (!d)
+        return 0;
+    struct usb_info u;
+    memset(&u, 0, sizeof u);
+    u.vendor = d->vendor;
+    u.product = d->product;
+    u.cls = d->cls;
+    u.subclass = d->subclass;
+    u.protocol = d->protocol;
+    u.port = (uint8_t)d->port;
+    u.addr = (uint8_t)d->addr;
+    u.low_speed = (uint8_t)d->low_speed;
+    strncpy(u.name, d->product_name, sizeof u.name - 1);
+    strncpy(u.maker, d->manufacturer, sizeof u.maker - 1);
+    return copy_to_user(f->rsi, &u, sizeof u) ? -EFAULT : 1;
+}
+
 const syscall_fn syscall_table[SYS_COUNT] = {
+    [SYS_USBINFO] = sys_usbinfo,
     [SYS_MUTEX_CREATE] = sys_mutex_create, [SYS_MUTEX_LOCK] = sys_mutex_lock,
     [SYS_MUTEX_UNLOCK] = sys_mutex_unlock, [SYS_MUTEX_DESTROY] = sys_mutex_destroy,
     [SYS_THREAD_CREATE] = sys_thread_create, [SYS_THREAD_EXIT] = sys_thread_exit,

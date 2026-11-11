@@ -13,7 +13,7 @@ enum {
     SYS_SOCKCLOSE, SYS_ARPTABLE,
     SYS_WIN_CREATE, SYS_WIN_UPDATE, SYS_WIN_EVENT, SYS_NOTIFY,
     SYS_MUTEX_CREATE, SYS_MUTEX_LOCK, SYS_MUTEX_UNLOCK, SYS_MUTEX_DESTROY,
-    SYS_THREAD_CREATE, SYS_THREAD_EXIT, SYS_THREAD_JOIN, SYS_GETTID,
+    SYS_THREAD_CREATE, SYS_THREAD_EXIT, SYS_THREAD_JOIN, SYS_GETTID, SYS_USBINFO,
     SYS_COUNT
 };
 
@@ -144,4 +144,12 @@ struct gui_event {
     int key;
     int x, y;
     int w, h;
+};
+
+struct usb_info {
+    uint16_t vendor, product;
+    uint8_t cls, subclass, protocol;
+    uint8_t port, addr, low_speed;
+    char name[32];
+    char maker[32];
 };
