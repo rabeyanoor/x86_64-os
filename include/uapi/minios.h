@@ -85,6 +85,8 @@ struct sys_info {
     uint64_t total_kb, free_kb, heap_kb, fs_kb;
     uint64_t processes;
     uint64_t disk_total_kb, disk_free_kb;
+    uint64_t boot_ms;
+    uint64_t syscalls;
 };
 
 enum { SCHED_FCFS, SCHED_SJF, SCHED_PRIORITY, SCHED_RR, SCHED_MLFQ };

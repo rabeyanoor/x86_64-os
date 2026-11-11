@@ -76,6 +76,8 @@ static void gui_init(void) {
     kprintf("[OK] Desktop: window manager, %d apps, theme %s\n", app_count(), theme_name(settings.theme));
 }
 
+uint64_t boot_ms;
+
 void kmain(void) {
     if (boot_info_collect())
         halt_forever();
@@ -134,7 +136,8 @@ void kmain(void) {
     console_hook = term_console_putc;
     wm_start();
 
-    kprintf("[OK] Kernel initialized\n\n");
+    boot_ms = uptime_ms();
+    kprintf("[OK] Kernel initialized in %lu ms\n\n", boot_ms);
     const char *init_argv[] = { "init" };
     if (process_spawn("/bin/init", 1, init_argv) < 0)
         panic("could not start /bin/init");

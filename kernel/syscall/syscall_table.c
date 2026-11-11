@@ -314,6 +314,9 @@ static int64_t sys_sysinfo(struct syscall_frame *f) {
     info.processes = process_count();
     info.disk_total_kb = fat_mounted() ? fat_total_kb() : 0;
     info.disk_free_kb = fat_mounted() ? fat_free_kb() : 0;
+    extern uint64_t boot_ms;
+    info.boot_ms = boot_ms;
+    info.syscalls = syscall_count();
     return copy_to_user(f->rdi, &info, sizeof info);
 }
 
