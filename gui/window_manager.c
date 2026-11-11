@@ -23,9 +23,10 @@ static volatile int dirty = 1;
 static int mx, my;
 static uint8_t last_buttons;
 static struct window *dragging;
-static int drag_dx, drag_dy;
+static int drag_dx, drag_dy, drag_x0, drag_y0;
 static struct window *resizing;
 static int resize_mx, resize_my, resize_w, resize_h;
+static int current_desktop;
 
 static const char *cursor_shape[16] = {
     "X          ", "XX         ", "X.X        ", "X..X       ",
@@ -46,6 +47,8 @@ void wm_screen(int *w, int *h) {
 int wm_window_count(void) { return window_count; }
 struct window *wm_window(int i) { return i >= 0 && i < window_count ? all[i] : 0; }
 struct window *wm_focus(void) { return focus; }
+int wm_desktop(void) { return current_desktop; }
+int wm_on_screen(struct window *w) { return w->visible && w->desktop == current_desktop; }
 
 void wm_init(void) {
     back.w = fb.width;
@@ -80,9 +83,32 @@ static void raise_window(struct window *w) {
 static struct window *top_visible(void) {
     struct window *top = 0;
     for (struct window *w = bottom; w; w = w->above)
-        if (w->visible)
+        if (wm_on_screen(w))
             top = w;
     return top;
+}
+
+void wm_switch_desktop(int desktop) {
+    if (desktop < 0 || desktop >= DESKTOPS)
+        return;
+    current_desktop = desktop;
+    focus = top_visible();
+    dirty = 1;
+    char line[32];
+    ksnprintf(line, sizeof line, "wm: desktop %d\n", desktop + 1);
+    serial_write(line);
+}
+
+void wm_move_to_desktop(struct window *w, int desktop) {
+    if (desktop < 0 || desktop >= DESKTOPS)
+        return;
+    w->desktop = desktop;
+    if (focus == w)
+        focus = top_visible();
+    dirty = 1;
+    char line[64];
+    ksnprintf(line, sizeof line, "wm: moved %s to desktop %d\n", w->title, desktop + 1);
+    serial_write(line);
 }
 
 static struct window *create_locked(const char *title, int x, int y, int w, int h) {
@@ -98,6 +124,7 @@ static struct window *create_locked(const char *title, int x, int y, int w, int 
     win->w = w;
     win->h = h;
     win->visible = 1;
+    win->desktop = current_desktop;
     win->resizable = 1;
     win->min_w = w < 200 ? w : 200;
     win->min_h = h < 100 ? h : 100;
@@ -118,6 +145,7 @@ struct window *wm_create(const char *title, int x, int y, int w, int h) {
 
 void wm_show(struct window *win) {
     win->visible = 1;
+    win->desktop = current_desktop;
     raise_window(win);
     dirty = 1;
     char line[64];
@@ -133,7 +161,7 @@ void wm_hide(struct window *win) {
 }
 
 void wm_toggle(struct window *win) {
-    if (win->visible && win == focus)
+    if (wm_on_screen(win) && win == focus)
         wm_hide(win);
     else
         wm_show(win);
@@ -181,7 +209,7 @@ static void render(void) {
     gfx_noclip(&back);
     desktop_draw(&back);
     for (struct window *w = bottom; w; w = w->above)
-        if (w->visible)
+        if (wm_on_screen(w))
             window_draw(w, &back, w == focus);
     taskbar_draw(&back);
     if (menu_is_open())
@@ -227,7 +255,7 @@ void wm_start(void) {
 static struct window *window_at(int x, int y) {
     struct window *hit = 0;
     for (struct window *w = bottom; w; w = w->above)
-        if (w->visible && x >= w->x && x < w->x + w->w && y >= w->y && y < w->y + TITLE_H + w->h)
+        if (wm_on_screen(w) && x >= w->x && x < w->x + w->w && y >= w->y && y < w->y + TITLE_H + w->h)
             hit = w;
     return hit;
 }
@@ -275,6 +303,14 @@ void wm_mouse(int dx, int dy, uint8_t buttons) {
             window_push_event(resizing, &ev);
         }
     }
+    if (released && dragging && my >= back.h - TASKBAR_H) {
+        int d = taskbar_desktop_at(&back, mx);
+        if (d >= 0 && d != dragging->desktop) {
+            dragging->x = drag_x0;
+            dragging->y = drag_y0;
+            wm_move_to_desktop(dragging, d);
+        }
+    }
     if (released)
         dragging = resizing = 0;
 
@@ -302,6 +338,8 @@ void wm_mouse(int dx, int dy, uint8_t buttons) {
                     resize_h = w->h;
                 } else if (window_hit_title(w, mx, my)) {
                     dragging = w;
+                    drag_x0 = w->x;
+                    drag_y0 = w->y;
                     drag_dx = mx - w->x;
                     drag_dy = my - w->y;
                 } else {
@@ -319,8 +357,14 @@ void wm_mouse(int dx, int dy, uint8_t buttons) {
 }
 
 void wm_key(int key) {
+    if (key >= KEY_F2 && key <= KEY_F5) {
+        wm_lock();
+        wm_switch_desktop(key - KEY_F2);
+        wm_unlock();
+        return;
+    }
     wm_lock();
-    struct window *w = focus && focus->visible ? focus : 0;
+    struct window *w = focus && wm_on_screen(focus) ? focus : 0;
     if (w && w->owner) {
         struct gui_event ev = { .type = GUI_KEY, .key = key };
         window_push_event(w, &ev);

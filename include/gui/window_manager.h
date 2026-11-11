@@ -8,6 +8,7 @@
 #define TASKBAR_H   30
 #define MAX_WINDOWS 24
 #define WIN_EVENTS  256
+#define DESKTOPS    4
 
 struct window {
     int id;
@@ -22,6 +23,7 @@ struct window {
     struct window *above;
     int resizable, min_w, min_h;
     int owner;
+    int desktop;
     uint32_t *content;
     int cw, ch;
     struct gui_event events[WIN_EVENTS];
@@ -44,6 +46,10 @@ void wm_screen(int *w, int *h);
 int wm_window_count(void);
 struct window *wm_window(int index);
 struct window *wm_focus(void);
+int wm_desktop(void);
+void wm_switch_desktop(int desktop);
+int wm_on_screen(struct window *w);
+void wm_move_to_desktop(struct window *w, int desktop);
 
 int wm_user_create(int owner, const char *title, int w, int h);
 int wm_user_update(int owner, int id, const uint32_t *pixels, int w, int h);

@@ -12,6 +12,8 @@
 #define BUTTON_W    120
 #define MENU_W      220
 #define MENU_ITEM_H 28
+#define DESK_W      26
+#define CLOCK_W     180
 
 static int open;
 static uint32_t last_clock;
@@ -105,6 +107,18 @@ static void local_time(struct rtc_time *t) {
     t->second = (int)(secs % 60);
 }
 
+static int desks_left(struct surface *back) {
+    return back->w - CLOCK_W - DESKTOPS * (DESK_W + 4);
+}
+
+int taskbar_desktop_at(struct surface *back, int x) {
+    int left = desks_left(back);
+    if (x < left)
+        return -1;
+    int d = (x - left) / (DESK_W + 4);
+    return d < DESKTOPS && (x - left) % (DESK_W + 4) < DESK_W ? d : -1;
+}
+
 int taskbar_clock_changed(void) {
     uint32_t now = time_now();
     if (now == last_clock)
@@ -123,14 +137,25 @@ void taskbar_draw(struct surface *back) {
     struct window *focus = wm_focus();
     for (int i = 0; i < wm_window_count(); i++) {
         struct window *w = wm_window(i);
-        if (x + BUTTON_W > back->w - 200)
+        if (w->visible && w->desktop != wm_desktop())
+            continue;
+        if (x + BUTTON_W > desks_left(back) - 8)
             break;
-        uint32_t c = w == focus && w->visible ? rgb(90, 105, 130) : rgb(55, 63, 80);
+        uint32_t c = w == focus && wm_on_screen(w) ? rgb(90, 105, 130) : rgb(55, 63, 80);
         gfx_fill(back, x, y + 4, BUTTON_W, TASKBAR_H - 8, c);
         gfx_clip(back, x, y, BUTTON_W - 4, TASKBAR_H);
         gfx_text(back, x + 6, y + 7, w->title, w->visible ? rgb(255, 255, 255) : rgb(160, 165, 175));
         gfx_noclip(back);
         x += BUTTON_W + 6;
+    }
+    for (int d = 0; d < DESKTOPS; d++) {
+        int dx = desks_left(back) + d * (DESK_W + 4);
+        int used = 0;
+        for (int i = 0; i < wm_window_count(); i++)
+            used |= wm_window(i)->visible && wm_window(i)->desktop == d;
+        gfx_fill(back, dx, y + 4, DESK_W, TASKBAR_H - 8, d == wm_desktop() ? theme_color(0) : rgb(55, 63, 80));
+        char label[2] = { (char)('1' + d), 0 };
+        gfx_text(back, dx + 9, y + 7, label, used ? rgb(255, 255, 255) : rgb(150, 155, 170));
     }
     struct rtc_time t;
     local_time(&t);
@@ -145,11 +170,23 @@ int taskbar_click(struct surface *back, int x, int y) {
         open = !open;
         return 1;
     }
+    int d = taskbar_desktop_at(back, x);
+    if (d >= 0) {
+        wm_switch_desktop(d);
+        return 1;
+    }
     int i = (x - START_W - 8) / (BUTTON_W + 6);
-    if (x < START_W + 8 || (x - START_W - 8) % (BUTTON_W + 6) >= BUTTON_W || x > back->w - 200)
+    if (x < START_W + 8 || (x - START_W - 8) % (BUTTON_W + 6) >= BUTTON_W || x > desks_left(back) - 8)
         return 0;
-    struct window *w = wm_window(i);
-    if (w)
-        wm_toggle(w);
-    return w != 0;
+    int seen = 0;
+    for (int k = 0; k < wm_window_count(); k++) {
+        struct window *w = wm_window(k);
+        if (w->visible && w->desktop != wm_desktop())
+            continue;
+        if (seen++ == i) {
+            wm_toggle(w);
+            return 1;
+        }
+    }
+    return 0;
 }

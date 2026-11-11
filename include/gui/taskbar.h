@@ -9,3 +9,4 @@ int menu_is_open(void);
 void menu_close(void);
 int menu_click(struct surface *back, int x, int y);
 int taskbar_clock_changed(void);
+int taskbar_desktop_at(struct surface *back, int x);

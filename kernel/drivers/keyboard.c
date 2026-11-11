@@ -49,6 +49,10 @@ static uint16_t translate(uint8_t code) {
     case 0x38: return KEY_ALT;
     case 0x2A: case 0x36: return KEY_SHIFT;
     case 0x3B: return KEY_F1;
+    case 0x3C: return KEY_F2;
+    case 0x3D: return KEY_F3;
+    case 0x3E: return KEY_F4;
+    case 0x3F: return KEY_F5;
     }
     char c = shift ? shifted[code] : normal[code];
     if (caps && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')))
