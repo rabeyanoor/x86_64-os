@@ -143,3 +143,17 @@ struct limine_bootloader_info_request {
     uint64_t revision;
     struct limine_bootloader_info_response *response;
 };
+
+#define LIMINE_EXECUTABLE_CMDLINE_REQUEST_ID \
+    { LIMINE_MAGIC_A, LIMINE_MAGIC_B, 0x4b161536e598651e, 0xb390ad4a2f1f303a }
+
+struct limine_executable_cmdline_response {
+    uint64_t revision;
+    char *cmdline;
+};
+
+struct limine_executable_cmdline_request {
+    uint64_t id[4];
+    uint64_t revision;
+    struct limine_executable_cmdline_response *response;
+};

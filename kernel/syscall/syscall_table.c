@@ -318,6 +318,7 @@ static int64_t sys_sysinfo(struct syscall_frame *f) {
     extern uint64_t boot_ms;
     info.boot_ms = boot_ms;
     info.syscalls = syscall_count();
+    strncpy(info.boot_options, boot_info()->cmdline, sizeof info.boot_options - 1);
     return copy_to_user(f->rdi, &info, sizeof info);
 }
 

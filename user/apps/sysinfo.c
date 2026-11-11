@@ -11,6 +11,7 @@ int main(void) {
     printf("Architecture: x86_64\n");
     printf("Kernel Version: %s\n", s.version);
     printf("Boot Mode: %s\n", s.boot_mode);
+    printf("Boot Options: %s\n", s.boot_options[0] ? s.boot_options : "(default)");
     printf("CPU: %s\n", s.cpu);
     printf("Memory: %lu MB\n", s.total_kb / 1024);
     printf("Uptime: %lu:%02lu:%02lu\n", up / 3600, up / 60 % 60, up % 60);

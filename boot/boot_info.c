@@ -47,6 +47,12 @@ static volatile struct limine_bootloader_info_request loader_request = {
     .revision = 0
 };
 
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_executable_cmdline_request cmdline_request = {
+    .id = LIMINE_EXECUTABLE_CMDLINE_REQUEST_ID,
+    .revision = 0
+};
+
 static struct boot_info info;
 
 int boot_info_collect(void) {
@@ -68,7 +74,40 @@ int boot_info_collect(void) {
                 firmware_request.response->firmware_type != LIMINE_FIRMWARE_TYPE_X86BIOS;
     info.loader_name = loader_request.response ? loader_request.response->name : "Limine";
     info.loader_version = loader_request.response ? loader_request.response->version : "";
+    info.cmdline = cmdline_request.response && cmdline_request.response->cmdline
+                 ? cmdline_request.response->cmdline : "";
     return 0;
+}
+
+int boot_option(const char *key, char *value, int size) {
+    const char *p = info.cmdline;
+    int klen = 0;
+    while (key[klen])
+        klen++;
+    while (p && *p) {
+        while (*p == ' ')
+            p++;
+        int match = 1;
+        for (int i = 0; i < klen; i++)
+            if (p[i] != key[i])
+                match = 0;
+        if (match && p[klen] == '=') {
+            p += klen + 1;
+            int n = 0;
+            while (*p && *p != ' ' && n < size - 1)
+                value[n++] = *p++;
+            value[n] = 0;
+            return 1;
+        }
+        while (*p && *p != ' ')
+            p++;
+    }
+    return 0;
+}
+
+int boot_flag_off(const char *key) {
+    char v[8];
+    return boot_option(key, v, sizeof v) && v[0] == 'o' && v[1] == 'f' && v[2] == 'f';
 }
 
 const struct boot_info *boot_info(void) {

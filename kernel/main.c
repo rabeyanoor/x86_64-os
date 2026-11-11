@@ -7,6 +7,7 @@
 #include <drivers/framebuffer.h>
 #include <gui/console.h>
 #include <kernel/printk.h>
+#include <lib/string.h>
 #include <arch/cpu.h>
 #include <drivers/pci.h>
 #include <drivers/virtio_blk.h>
@@ -78,6 +79,33 @@ static void gui_init(void) {
 
 uint64_t boot_ms;
 
+static void apply_boot_scheduler(void) {
+    static const char *names[] = { "fcfs", "sjf", "priority", "rr", "mlfq" };
+    char value[16];
+    int changed = 0;
+    if (boot_option("sched", value, sizeof value)) {
+        for (int i = 0; i < 5; i++)
+            if (strcmp(value, names[i]) == 0) {
+                settings.policy = i;
+                changed = 1;
+            }
+    }
+    if (boot_option("quantum", value, sizeof value)) {
+        int q = 0;
+        for (const char *p = value; *p >= '0' && *p <= '9'; p++)
+            q = q * 10 + (*p - '0');
+        if (q >= 1 && q <= 1000) {
+            settings.quantum_ms = q;
+            changed = 1;
+        }
+    }
+    if (changed) {
+        settings_apply();
+        kprintf("[OK] Scheduler from boot options: %s, %d ms quantum\n",
+                sched_policy_name(settings.policy), settings.quantum_ms);
+    }
+}
+
 void kmain(void) {
     if (boot_info_collect())
         halt_forever();
@@ -94,7 +122,10 @@ void kmain(void) {
     kprintf("=================================\n\n");
     kprintf("Bootloader: Limine %s (%s)\n", bi->loader_version, bi->uefi ? "UEFI" : "BIOS");
     kprintf("Architecture: x86_64\n");
-    kprintf("Kernel: MiniOS %s\n\n", KERNEL_VERSION);
+    kprintf("Kernel: MiniOS %s\n", KERNEL_VERSION);
+    if (bi->cmdline[0])
+        kprintf("Boot options: %s\n", bi->cmdline);
+    kprintf("\n");
     kprintf("[OK] Framebuffer %lux%lu\n", fb.width, fb.height);
     kprintf("[OK] Serial port COM1\n");
 
@@ -125,16 +156,26 @@ void kmain(void) {
     thread_create("kworker2", worker, (void *)2);
 
     pci_scan();
-    blk_init();
-    net_init();
+    if (!boot_flag_off("disk"))
+        blk_init();
+    if (!boot_flag_off("net"))
+        net_init();
     tty_init();
     syscall_init();
     vfs_init(bi->initrd, bi->initrd_size);
     vfs_mount_disk();
 
-    gui_init();
-    console_hook = term_console_putc;
-    wm_start();
+    int gui = !boot_flag_off("gui");
+    if (gui) {
+        gui_init();
+        console_hook = term_console_putc;
+        wm_start();
+    } else {
+        settings_load();
+        settings_apply();
+        kprintf("[OK] Text mode: desktop disabled by boot option\n");
+    }
+    apply_boot_scheduler();
 
     boot_ms = uptime_ms();
     kprintf("[OK] Kernel initialized in %lu ms\n\n", boot_ms);
@@ -146,13 +187,16 @@ void kmain(void) {
         struct input_event ev;
         while (input_pop(&ev)) {
             if (ev.type == INPUT_MOUSE) {
-                wm_mouse(ev.dx, ev.dy, ev.buttons);
+                if (gui)
+                    wm_mouse(ev.dx, ev.dy, ev.buttons);
             } else if (ev.pressed) {
                 if (ev.key == KEY_F1) {
                     kprintf("\nWriting to an unmapped address...\n");
                     *(volatile uint64_t *)0x0000700000000000ULL = 1;
-                } else {
+                } else if (gui) {
                     wm_key(ev.key);
+                } else if (ev.key < 0x80) {
+                    tty_input((char)ev.key);
                 }
             }
         }

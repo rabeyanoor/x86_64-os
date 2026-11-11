@@ -12,7 +12,10 @@ struct boot_info {
     int uefi;
     const char *loader_name;
     const char *loader_version;
+    const char *cmdline;
 };
 
 int boot_info_collect(void);
 const struct boot_info *boot_info(void);
+int boot_option(const char *key, char *value, int size);
+int boot_flag_off(const char *key);
