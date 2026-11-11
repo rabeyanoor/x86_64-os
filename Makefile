@@ -1,6 +1,7 @@
 CC      ?= gcc
+NASM    ?= nasm
 QEMU    ?= qemu-system-x86_64
-ISO     := x86_64-os.iso
+ISO     := MiniOS.iso
 KERNEL  := build/kernel.elf
 LIMINE  := build/limine
 OVMF    := build/ovmf/ovmf-code-x86_64.fd
@@ -10,32 +11,35 @@ LIMINE_URL := https://github.com/limine-bootloader/limine/releases/latest/downlo
 OVMF_URL   := https://github.com/osdev0/edk2-ovmf-stable-bins/releases/latest/download/edk2-ovmf-bins.tar.gz
 
 CFLAGS := -O2 -g -std=gnu11 -Wall -Wextra \
-          -ffreestanding -fno-stack-protector -fno-stack-check -fno-pic \
-          -fno-stack-clash-protection -fcf-protection=none \
+          -ffreestanding -fno-stack-check -fno-pic \
+          -fstack-protector-strong -mstack-protector-guard=global -fno-stack-clash-protection -fcf-protection=none \
           -fno-tree-loop-distribute-patterns \
           -m64 -march=x86-64 -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -mno-80387 \
           -mcmodel=kernel -ffunction-sections -fdata-sections \
-          -I kernel/src -MMD -MP
+          -I include -MMD -MP
+NASMFLAGS := -f elf64 -g -F dwarf
 LDFLAGS := -nostdlib -static -no-pie -Wl,--gc-sections -Wl,-z,max-page-size=0x1000 \
-           -Wl,-z,noexecstack -Wl,--build-id=none -T kernel/linker.ld
+           -Wl,-z,noexecstack -Wl,--build-id=none -T linker.ld
 
-QEMUFLAGS := -M q35 -m 2G -serial stdio -no-reboot \
-             -drive file=$(DISK),if=none,format=raw,id=disk0 -device virtio-blk-pci,drive=disk0
+QEMUFLAGS := -M q35 -m 1G -serial stdio -no-reboot \
+             -drive file=$(DISK),if=none,format=raw,id=disk0 -device virtio-blk-pci,drive=disk0 \
+             -netdev user,id=net0 -device virtio-net-pci,netdev=net0
 
-SRCS := $(shell find kernel/src -name '*.c' -o -name '*.S')
-OBJS := $(patsubst kernel/src/%,build/obj/%.o,$(SRCS))
+KSRCS := $(shell find boot kernel gui -name '*.c' -o -name '*.asm')
+KOBJS := $(patsubst %,build/obj/%.o,$(KSRCS))
 
-UCFLAGS := -O2 -std=gnu11 -Wall -Wextra -ffreestanding -fno-stack-protector \
+UCFLAGS := -O2 -std=gnu11 -Wall -Wextra -ffreestanding -fstack-protector-strong -mstack-protector-guard=global \
            -fno-pic -fcf-protection=none -fno-tree-loop-distribute-patterns \
-           -fno-math-errno -MMD -MP
+           -fno-math-errno -I user/libc -I user/gui -MMD -MP
 ULDFLAGS := -nostdlib -static -no-pie -Wl,--gc-sections -Wl,--build-id=none \
             -Wl,-z,noexecstack -T user/linker.ld
-ULIB := build/user/crt0.o build/user/libc.o
-UPROGS := $(patsubst user/bin/%.c,build/initrd/bin/%,$(wildcard user/bin/*.c))
-UFILES := $(patsubst user/etc/%,build/initrd/etc/%,$(wildcard user/etc/*))
+ULIBSRCS := $(wildcard user/libc/*.c) $(wildcard user/gui/*.c)
+ULIB := build/user/crt0.o $(patsubst user/%.c,build/user/%.o,$(ULIBSRCS))
+UPROGS := $(patsubst user/apps/%.c,build/initrd/bin/%,$(wildcard user/apps/*.c)) build/initrd/bin/shell
+UFILES := $(patsubst user/rootfs/%,build/initrd/%,$(shell find user/rootfs -type f))
 INITRD := build/initrd.tar
 
-.PHONY: all kernel user iso disk run run-bios debug test clean distclean
+.PHONY: all kernel user iso disk run run-bios debug test bench clean distclean
 
 all: iso
 kernel: $(KERNEL)
@@ -43,44 +47,40 @@ user: $(INITRD)
 iso: $(ISO)
 disk: $(DISK)
 
-$(DISK):
-	truncate -s 64M $@
-	mkfs.fat -F 32 -n X86OS $@ >/dev/null
-
-$(KERNEL): $(OBJS) kernel/linker.ld
+$(KERNEL): $(KOBJS) linker.ld
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) $(LDFLAGS) $(OBJS) -o $@
+	$(CC) $(CFLAGS) $(LDFLAGS) $(KOBJS) -o $@
 
-build/obj/%.c.o: kernel/src/%.c
+build/obj/%.c.o: %.c Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-build/obj/%.S.o: kernel/src/%.S
+build/obj/%.asm.o: %.asm
 	@mkdir -p $(dir $@)
-	$(CC) $(CFLAGS) -c $< -o $@
+	$(NASM) $(NASMFLAGS) $< -o $@
 
-build/user/crt0.o: user/lib/crt0.S
+build/user/crt0.o: user/crt0.asm
 	@mkdir -p $(dir $@)
-	$(CC) $(UCFLAGS) -c $< -o $@
+	$(NASM) $(NASMFLAGS) $< -o $@
 
-build/user/libc.o: user/lib/libc.c
-	@mkdir -p $(dir $@)
-	$(CC) $(UCFLAGS) -c $< -o $@
-
-build/user/%.o: user/bin/%.c
+build/user/%.o: user/%.c Makefile
 	@mkdir -p $(dir $@)
 	$(CC) $(UCFLAGS) -c $< -o $@
 
-build/initrd/bin/%: build/user/%.o $(ULIB) user/linker.ld
+build/initrd/bin/shell: build/user/shell/sh.o $(ULIB) user/linker.ld
 	@mkdir -p $(dir $@)
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(ULIB) $< -o $@
 
-build/initrd/etc/%: user/etc/%
+build/initrd/bin/%: build/user/apps/%.o $(ULIB) user/linker.ld
+	@mkdir -p $(dir $@)
+	$(CC) $(UCFLAGS) $(ULDFLAGS) $(ULIB) $< -o $@
+
+build/initrd/%: user/rootfs/%
 	@mkdir -p $(dir $@)
 	cp $< $@
 
 $(INITRD): $(UPROGS) $(UFILES)
-	tar --format=ustar --owner=0 --group=0 -C build/initrd -cf $@ bin etc
+	tar --format=ustar --owner=0 --group=0 -C build/initrd -cf $@ .
 
 $(LIMINE)/limine:
 	@mkdir -p build
@@ -93,20 +93,12 @@ $(OVMF):
 	curl -fL $(OVMF_URL) | tar -xz -C build
 	rm -rf build/ovmf && mv build/edk2-ovmf-bins build/ovmf
 
-$(ISO): $(KERNEL) $(INITRD) limine.conf $(LIMINE)/limine
-	rm -rf build/iso
-	mkdir -p build/iso/boot/limine build/iso/EFI/BOOT
-	cp $(KERNEL) build/iso/boot/kernel.elf
-	cp $(INITRD) build/iso/boot/initrd.tar
-	cp limine.conf $(LIMINE)/limine-bios.sys $(LIMINE)/limine-bios-cd.bin \
-	   $(LIMINE)/limine-uefi-cd.bin build/iso/boot/limine/
-	cp $(LIMINE)/BOOTX64.EFI build/iso/EFI/BOOT/
-	xorriso -as mkisofs -R -r -J -b boot/limine/limine-bios-cd.bin \
-	   -no-emul-boot -boot-load-size 4 -boot-info-table -hfsplus \
-	   -apm-block-size 2048 --efi-boot boot/limine/limine-uefi-cd.bin \
-	   -efi-boot-part --efi-boot-image --protective-msdos-label \
-	   build/iso -o $@ 2>/dev/null
-	$(LIMINE)/limine bios-install $@
+$(ISO): $(KERNEL) $(INITRD) boot/limine.conf $(LIMINE)/limine
+	sh scripts/create_iso.sh $(KERNEL) $(INITRD) $(LIMINE) $@
+
+$(DISK):
+	truncate -s 64M $@
+	mkfs.fat -F 32 -n MINIOS $@ >/dev/null
 
 run: $(ISO) $(OVMF) $(DISK)
 	$(QEMU) $(QEMUFLAGS) -drive if=pflash,unit=0,format=raw,file=$(OVMF),readonly=on -cdrom $(ISO)
@@ -115,11 +107,14 @@ run-bios: $(ISO) $(DISK)
 	$(QEMU) $(QEMUFLAGS) -cdrom $(ISO) -boot d
 
 debug: $(ISO) $(DISK)
-	@echo "QEMU is waiting for gdb: run  gdb build/kernel.elf -ex 'target remote :1234'"
+	@echo "QEMU is waiting for gdb: gdb $(KERNEL) -ex 'target remote :1234'"
 	$(QEMU) $(QEMUFLAGS) -cdrom $(ISO) -boot d -s -S
 
 test: $(ISO)
 	python3 tests/run_tests.py
+
+bench: $(ISO)
+	python3 tests/benchmark.py
 
 clean:
 	rm -rf build/obj build/iso build/user build/initrd $(INITRD) $(KERNEL) $(ISO)
@@ -127,4 +122,4 @@ clean:
 distclean:
 	rm -rf build $(ISO) $(DISK)
 
--include $(OBJS:.o=.d) $(wildcard build/user/*.d)
+-include $(KOBJS:.o=.d) $(shell find build/user -name '*.d' 2>/dev/null)

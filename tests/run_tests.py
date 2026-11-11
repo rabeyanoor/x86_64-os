@@ -9,7 +9,7 @@ import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ISO = os.path.join(ROOT, "x86_64-os.iso")
+ISO = os.path.join(ROOT, "MiniOS.iso")
 QEMU = os.environ.get("QEMU", "qemu-system-x86_64")
 EXTRA = os.environ.get("QEMU_EXTRA", "").split()
 
@@ -23,13 +23,13 @@ def make_disk(path):
         return False
     with open(path, "wb") as f:
         f.truncate(64 * 1024 * 1024)
-    return subprocess.run(["mkfs.fat", "-F", "32", "-n", "X86OS", path],
+    return subprocess.run(["mkfs.fat", "-F", "32", "-n", "MINIOS", path],
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
 
 class Machine:
     def __init__(self, disk=None):
-        self.dir = tempfile.mkdtemp(prefix="x86_64-os-test-")
+        self.dir = tempfile.mkdtemp(prefix="minios-test-")
         self.serial = os.path.join(self.dir, "serial.log")
         self.sock = os.path.join(self.dir, "monitor.sock")
         drive = []
@@ -89,7 +89,7 @@ class Machine:
 
     def run(self, command, timeout=20):
         self.type(command + "\n")
-        m = self.wait_for(r"x86_64-os:[^>\n]*> ", timeout)
+        m = self.wait_for(r"minios> ", timeout)
         return self.log()[: self.mark] if m else None
 
     def output(self, command, timeout=20):
@@ -113,7 +113,7 @@ def check(name, ok, detail=""):
 def shell_tests():
     m = Machine()
     try:
-        booted = m.wait_for(r"x86_64-os:/home/user> ", 60)
+        booted = m.wait_for(r"minios> ", 60)
         log = m.log()
         check("boot reaches the shell", booted is not None, log[-300:])
         for marker in ["[OK] GDT and TSS loaded", "[OK] Memory detected", "[OK] Paging",
@@ -165,7 +165,7 @@ def shell_tests():
         pid = re.search(r"\[(\d+)\] running", out)
         out = m.output("ps")
         check("ps shows the shell and the background job",
-              re.search(r"\bsh\b", out) is not None and "sleep" in out, out)
+              re.search(r"\bshell\b", out) is not None and "sleep" in out, out)
         if pid:
             out = m.output("kill " + pid.group(1))
             check("kill terminates a process", "terminated" in out, out)
@@ -216,14 +216,14 @@ def shell_tests():
 
 
 def disk_tests():
-    folder = tempfile.mkdtemp(prefix="x86_64-os-disk-")
+    folder = tempfile.mkdtemp(prefix="minios-disk-")
     disk = os.path.join(folder, "disk.img")
     if not make_disk(disk):
         print("SKIP  disk tests (mkfs.fat not found)")
         return
     m = Machine(disk)
     try:
-        if not m.wait_for(r"x86_64-os:/home/user> ", 60):
+        if not m.wait_for(r"minios> ", 60):
             check("boot with a disk", False, m.log()[-300:])
             return
         log = m.log()
@@ -243,7 +243,7 @@ def disk_tests():
 
     m = Machine(disk)
     try:
-        if not m.wait_for(r"x86_64-os:/home/user> ", 60):
+        if not m.wait_for(r"minios> ", 60):
             check("second boot with the disk", False, m.log()[-300:])
             return
         out = m.output("cat /disk/docs/note.txt")
@@ -264,7 +264,7 @@ def disk_tests():
 def exception_test():
     m = Machine()
     try:
-        if not m.wait_for(r"x86_64-os:/home/user> ", 60):
+        if not m.wait_for(r"minios> ", 60):
             check("kernel exception screen", False, "no shell")
             return
         m.monitor("sendkey f1")
@@ -276,7 +276,7 @@ def exception_test():
 
 def main():
     if not os.path.exists(ISO):
-        print("x86_64-os.iso not found; run make first")
+        print("MiniOS.iso not found; run make first")
         return 2
     shell_tests()
     disk_tests()

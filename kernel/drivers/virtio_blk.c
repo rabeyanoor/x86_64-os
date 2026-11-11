@@ -1,0 +1,108 @@
+#include <drivers/virtio_blk.h>
+#include <drivers/pci.h>
+#include <drivers/virtio.h>
+#include <arch/io.h>
+#include <mm/pmm.h>
+#include <sync/sync.h>
+#include <lib/string.h>
+#include <kernel/printk.h>
+
+#define REQ_IN  0
+#define REQ_OUT 1
+#define BUF_PAGES 8
+#define MAX_SECTORS (BUF_PAGES * PAGE_SIZE / SECTOR_SIZE)
+
+struct request {
+    uint32_t type;
+    uint32_t reserved;
+    uint64_t sector;
+} __attribute__((packed));
+
+static struct virtq queue;
+static uint16_t iobase;
+static uint64_t capacity;
+static int present;
+static mutex_t lock;
+static uint64_t req_phys, buf_phys;
+
+int blk_init(void) {
+    struct pci_device d;
+    if (!pci_find(0x1AF4, 0x1001, &d))
+        return -1;
+    uint32_t bar = pci_bar(&d, 0);
+    if (!(bar & 1)) {
+        kprintf("[WARN] virtio-blk has no I/O BAR (legacy mode off)\n");
+        return -1;
+    }
+    pci_enable(&d);
+    iobase = bar & 0xFFFC;
+    virtio_start(iobase, 0);
+    if (virtq_init(&queue, iobase, 0)) {
+        outb(iobase + VIRTIO_STATUS, VIRTIO_FAILED);
+        return -1;
+    }
+    req_phys = pmm_alloc();
+    buf_phys = pmm_alloc_contig(BUF_PAGES);
+    if (!req_phys || !buf_phys)
+        return -1;
+    virtio_ready(iobase);
+    capacity = inl(iobase + VIRTIO_CONFIG) | ((uint64_t)inl(iobase + VIRTIO_CONFIG + 4) << 32);
+    present = 1;
+    kprintf("[OK] Disk: virtio-blk, %lu MB\n", capacity * SECTOR_SIZE / (1024 * 1024));
+    return 0;
+}
+
+int blk_present(void) {
+    return present;
+}
+
+uint64_t blk_sectors(void) {
+    return capacity;
+}
+
+static int transfer(uint32_t type, uint64_t lba, uint32_t count) {
+    struct request *req = PHYS_TO_VIRT(req_phys);
+    volatile uint8_t *status = (uint8_t *)req + sizeof *req;
+    req->type = type;
+    req->reserved = 0;
+    req->sector = lba;
+    *status = 0xFF;
+
+    queue.desc[0] = (struct virtq_desc){ req_phys, sizeof *req, VIRTQ_NEXT, 1 };
+    queue.desc[1] = (struct virtq_desc){ buf_phys, count * SECTOR_SIZE,
+                                         VIRTQ_NEXT | (type == REQ_IN ? VIRTQ_WRITE : 0), 2 };
+    queue.desc[2] = (struct virtq_desc){ req_phys + sizeof *req, 1, VIRTQ_WRITE, 0 };
+    virtq_submit(&queue, 0);
+    while (!virtq_poll(&queue, 0, 0))
+        asm volatile ("pause");
+    inb(iobase + VIRTIO_ISR);
+    return *status == 0 ? 0 : -1;
+}
+
+static int rw(uint32_t type, uint64_t lba, uint32_t count, uint8_t *buf) {
+    if (!present || lba + count > capacity)
+        return -1;
+    mutex_lock(&lock);
+    int r = 0;
+    while (count && r == 0) {
+        uint32_t n = count > MAX_SECTORS ? MAX_SECTORS : count;
+        if (type == REQ_OUT)
+            memcpy(PHYS_TO_VIRT(buf_phys), buf, n * SECTOR_SIZE);
+        r = transfer(type, lba, n);
+        if (type == REQ_IN && r == 0)
+            memcpy(buf, PHYS_TO_VIRT(buf_phys), n * SECTOR_SIZE);
+        lba += n;
+        buf += n * SECTOR_SIZE;
+        count -= n;
+    }
+    mutex_unlock(&lock);
+    return r;
+}
+
+int blk_read(uint64_t lba, uint32_t count, void *buf) {
+    return rw(REQ_IN, lba, count, buf);
+}
+
+int blk_write(uint64_t lba, uint32_t count, const void *buf) {
+    return rw(REQ_OUT, lba, count, (uint8_t *)buf);
+}

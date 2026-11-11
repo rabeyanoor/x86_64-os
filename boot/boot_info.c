@@ -1,0 +1,76 @@
+#include <stdint.h>
+#include <stddef.h>
+#include <kernel/boot_info.h>
+
+__attribute__((used, section(".limine_requests")))
+static volatile uint64_t limine_base_revision[] = LIMINE_BASE_REVISION(6);
+
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_framebuffer_request framebuffer_request = {
+    .id = LIMINE_FRAMEBUFFER_REQUEST_ID,
+    .revision = 0
+};
+
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_memmap_request memmap_request = {
+    .id = LIMINE_MEMMAP_REQUEST_ID,
+    .revision = 0
+};
+
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_hhdm_request hhdm_request = {
+    .id = LIMINE_HHDM_REQUEST_ID,
+    .revision = 0
+};
+
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_module_request module_request = {
+    .id = LIMINE_MODULE_REQUEST_ID,
+    .revision = 0
+};
+
+__attribute__((used, section(".limine_requests_start")))
+static volatile uint64_t limine_requests_start_marker[] = LIMINE_REQUESTS_START_MARKER;
+
+__attribute__((used, section(".limine_requests_end")))
+static volatile uint64_t limine_requests_end_marker[] = LIMINE_REQUESTS_END_MARKER;
+
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_firmware_type_request firmware_request = {
+    .id = LIMINE_FIRMWARE_TYPE_REQUEST_ID,
+    .revision = 0
+};
+
+__attribute__((used, section(".limine_requests")))
+static volatile struct limine_bootloader_info_request loader_request = {
+    .id = LIMINE_BOOTLOADER_INFO_REQUEST_ID,
+    .revision = 0
+};
+
+static struct boot_info info;
+
+int boot_info_collect(void) {
+    if (!LIMINE_BASE_REVISION_SUPPORTED(limine_base_revision))
+        return -1;
+    if (!framebuffer_request.response || framebuffer_request.response->framebuffer_count < 1)
+        return -1;
+    if (!memmap_request.response || !hhdm_request.response)
+        return -1;
+    info.framebuffer = framebuffer_request.response->framebuffers[0];
+    info.memmap = memmap_request.response;
+    info.hhdm_offset = hhdm_request.response->offset;
+    if (module_request.response && module_request.response->module_count > 0) {
+        struct limine_file *m = module_request.response->modules[0];
+        info.initrd = m->address;
+        info.initrd_size = m->size;
+    }
+    info.uefi = firmware_request.response &&
+                firmware_request.response->firmware_type != LIMINE_FIRMWARE_TYPE_X86BIOS;
+    info.loader_name = loader_request.response ? loader_request.response->name : "Limine";
+    info.loader_version = loader_request.response ? loader_request.response->version : "";
+    return 0;
+}
+
+const struct boot_info *boot_info(void) {
+    return &info;
+}
