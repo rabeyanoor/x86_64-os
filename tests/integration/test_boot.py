@@ -12,7 +12,7 @@ def run():
               "MiniOS" in log and "Bootloader: Limine" in log and "Architecture: x86_64" in log
               and re.search(r"Kernel: MiniOS \d+\.\d+\.\d+", log) is not None)
         for marker in ["[OK] GDT and TSS loaded", "[OK] IDT with 256 vectors", "[OK] Interrupt system ready",
-                       "[OK] Memory detected", "[OK] Paging", "[OK] Heap self-test", "[OK] Timer initialized",
+                       "[OK] Memory detected", "[OK] Paging", "[OK] Kernel code and read-only data are write-protected", "[OK] Heap self-test", "[OK] Timer initialized",
                        "[OK] CPU:", "[OK] Scheduler", "[OK] PCI", "[OK] System calls", "[OK] Filesystem",
                        "[OK] Desktop", "[OK] Kernel initialized", "Welcome to MiniOS!"]:
             check("boot: " + marker, marker in log)
@@ -45,7 +45,12 @@ def run():
         m.boot()
         m.key("f1")
         found = m.wait_for(r"CPU EXCEPTION 14: Page Fault", 10)
+        m.wait_for(r"MiniOS stopped safely", 5)
+        log = m.log()
         check("kernel page fault shows the exception screen with registers",
-              found is not None and "RIP=" in m.log(), m.log()[-300:])
+              found is not None and "RIP=" in log, log[-300:])
+        check("kernel panic output matches the spec: CR2, error code, [KERNEL PANIC]",
+              all(k in log for k in ["[ERROR] Page fault detected", "CR2: 0x", "Error Code: 0x",
+                                     "[KERNEL PANIC]", "MiniOS stopped safely."]), log[-500:])
     finally:
         m.stop()
