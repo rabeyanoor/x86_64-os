@@ -247,14 +247,14 @@ static int enumerate(int port) {
     if (total < 9 || get_descriptor(d, 2, 0, desc, total) < total)
         return -1;
     int config = desc[5];
-    for (int off = 0; off + 2 <= total && desc[off]; off += desc[off]) {
-        if (desc[off + 1] == 4 && !d->hid) {
+    for (int off = 0; off + 2 <= total && desc[off] >= 2 && off + desc[off] <= total; off += desc[off]) {
+        if (desc[off + 1] == 4 && desc[off] >= 9 && !d->hid) {
             d->cls = desc[off + 5];
             d->subclass = desc[off + 6];
             d->protocol = desc[off + 7];
             if (d->cls == 3 && d->subclass == 1)
                 d->hid = d->protocol == 1 ? USB_HID_KEYBOARD : d->protocol == 2 ? USB_HID_MOUSE : USB_HID_NONE;
-        } else if (desc[off + 1] == 5 && (desc[off + 2] & 0x80) && (desc[off + 3] & 3) == 3 && !d->int_ep) {
+        } else if (desc[off + 1] == 5 && desc[off] >= 7 && (desc[off + 2] & 0x80) && (desc[off + 3] & 3) == 3 && !d->int_ep) {
             d->int_ep = desc[off + 2];
             d->int_maxp = desc[off + 4] | desc[off + 5] << 8;
         }

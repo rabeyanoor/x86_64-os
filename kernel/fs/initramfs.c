@@ -35,6 +35,8 @@ int initramfs_load(const void *archive, uint64_t size) {
         if (memcmp(h + 257, "ustar", 5) != 0)
             break;
         uint64_t fsize = octal(h + 124, 12);
+        if (fsize > (uint64_t)(end - p) - 512)
+            break;
         char type = h[156];
         char name[256] = {0};
         if (h[345]) {

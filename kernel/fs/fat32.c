@@ -80,7 +80,7 @@ static uint32_t alloc_cluster(uint32_t prev, int clear) {
 }
 
 static void free_chain(uint32_t c) {
-    while (!is_end(c)) {
+    for (uint32_t guard = 0; !is_end(c) && guard <= nclusters; guard++) {
         uint32_t n = next_of(c);
         fat_set(c, 0);
         free_clusters++;
@@ -170,7 +170,8 @@ static void update_fsinfo(void) {
 typedef int (*dir_fn)(struct raw *e, const struct pos *p, void *ctx);
 
 static int dir_walk(uint32_t dir, dir_fn fn, void *ctx, uint32_t *last) {
-    for (uint32_t c = dir; !is_end(c); c = next_of(c)) {
+    uint32_t guard = 0;
+    for (uint32_t c = dir; !is_end(c) && guard++ <= nclusters; c = next_of(c)) {
         if (last)
             *last = c;
         for (uint32_t s = 0; s < spc; s++) {
@@ -355,7 +356,8 @@ int64_t fat_read(const char *path, void *buf, uint64_t max) {
     if (lookup(path, &parent, &f) == 0 && !(f.entry.attr & ATTR_DIR)) {
         uint64_t want = f.entry.size < max ? f.entry.size : max;
         done = 0;
-        for (uint32_t c = first_cluster(&f.entry); !is_end(c) && (uint64_t)done < want; c = next_of(c)) {
+        uint32_t guard = 0;
+        for (uint32_t c = first_cluster(&f.entry); !is_end(c) && (uint64_t)done < want && guard++ <= nclusters; c = next_of(c)) {
             if (blk_read(cluster_lba(c), spc, cbuf)) {
                 done = -1;
                 break;
