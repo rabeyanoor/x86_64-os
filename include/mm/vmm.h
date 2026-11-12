@@ -7,6 +7,7 @@
 #define PTE_WRITE    (1UL << 1)
 #define PTE_USER     (1UL << 2)
 #define PTE_HUGE     (1UL << 7)
+#define PTE_COW      (1UL << 9)
 #define PTE_NX       (1UL << 63)
 #define PTE_ADDR     0x000FFFFFFFFFF000UL
 

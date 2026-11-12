@@ -51,6 +51,8 @@ int user_check(uint64_t addr, uint64_t len, int write) {
     for (uint64_t va = addr & ~0xFFFUL; va < addr + len; va += PAGE_SIZE) {
         if (vmm_user_access(p->pml4, va, write))
             continue;
+        if (write && page_fault_cow(p, va) && vmm_user_access(p->pml4, va, write))
+            continue;
         if (!page_fault_populate(p, va) || !vmm_user_access(p->pml4, va, write))
             return 0;
     }
