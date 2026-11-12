@@ -10,7 +10,7 @@ DISK    := disk.img
 LIMINE_URL := https://github.com/limine-bootloader/limine/releases/latest/download/limine-binary.tar.gz
 OVMF_URL   := https://github.com/osdev0/edk2-ovmf-stable-bins/releases/latest/download/edk2-ovmf-bins.tar.gz
 
-CFLAGS := -O2 -g -std=gnu11 -Wall -Wextra \
+CFLAGS := -O2 -g -std=gnu11 -Wall -Wextra -Wframe-larger-than=4096 \
           -ffreestanding -fno-stack-check -fno-pic \
           -fstack-protector-strong -mstack-protector-guard=global -fno-stack-clash-protection -fcf-protection=none \
           -fno-tree-loop-distribute-patterns \
