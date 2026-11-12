@@ -24,6 +24,13 @@ static uint64_t capacity;
 static int present;
 static mutex_t lock;
 static uint64_t req_phys, buf_phys;
+static struct virtio_irq irq;
+static int irq_announced;
+
+static void blk_irq(struct regs *r) {
+    (void)r;
+    virtio_irq_handle(&irq);
+}
 
 int blk_init(void) {
     struct pci_device d;
@@ -41,6 +48,7 @@ int blk_init(void) {
         outb(iobase + VIRTIO_STATUS, VIRTIO_FAILED);
         return -1;
     }
+    virtio_irq_attach(&irq, &d, iobase, blk_irq);
     req_phys = pmm_alloc();
     buf_phys = pmm_alloc_contig(BUF_PAGES);
     if (!req_phys || !buf_phys)
@@ -48,7 +56,11 @@ int blk_init(void) {
     virtio_ready(iobase);
     capacity = inl(iobase + VIRTIO_CONFIG) | ((uint64_t)inl(iobase + VIRTIO_CONFIG + 4) << 32);
     present = 1;
-    kprintf("[OK] Disk: virtio-blk, %lu MB\n", capacity * SECTOR_SIZE / (1024 * 1024));
+    kprintf("[OK] Disk: virtio-blk, %lu MB", capacity * SECTOR_SIZE / (1024 * 1024));
+    if (irq.line >= 0)
+        kprintf(", IRQ %d\n", irq.line);
+    else
+        kprintf(", polling\n");
     return 0;
 }
 
@@ -73,9 +85,22 @@ static int transfer(uint32_t type, uint64_t lba, uint32_t count) {
                                          VIRTQ_NEXT | (type == REQ_IN ? VIRTQ_WRITE : 0), 2 };
     queue.desc[2] = (struct virtq_desc){ req_phys + sizeof *req, 1, VIRTQ_WRITE, 0 };
     virtq_submit(&queue, 0);
-    while (!virtq_poll(&queue, 0, 0))
-        asm volatile ("pause");
-    inb(iobase + VIRTIO_ISR);
+    if (virtio_irq_active(&irq)) {
+        if (!irq_announced) {
+            irq_announced = 1;
+            kprintf("[OK] Disk: virtio-blk now waits for interrupts\n");
+        }
+        while (!virtq_pending(&queue))
+            sem_wait(&irq.event);
+        while (sem_trywait(&irq.event))
+            ;
+        virtq_poll(&queue, 0, 0);
+    } else {
+        while (!virtq_poll(&queue, 0, 0))
+            asm volatile ("pause");
+        if (irq.line < 0)
+            inb(iobase + VIRTIO_ISR);
+    }
     return *status == 0 ? 0 : -1;
 }
 

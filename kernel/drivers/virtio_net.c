@@ -19,6 +19,12 @@ static uint64_t rx_phys, tx_phys;
 static uint16_t tx_next, tx_in_flight;
 static mutex_t tx_lock;
 static int ready;
+static struct virtio_irq irq;
+
+static void net_irq(struct regs *r) {
+    (void)r;
+    virtio_irq_handle(&irq);
+}
 
 static void rx_post(uint16_t i) {
     rxq.desc[i] = (struct virtq_desc){ rx_phys + (uint64_t)i * BUF_SIZE, BUF_SIZE, VIRTQ_WRITE, 0 };
@@ -42,6 +48,7 @@ int virtio_net_init(void) {
         return -1;
     if (rxq.size < RX_BUFFERS || txq.size < TX_BUFFERS)
         return -1;
+    virtio_irq_attach(&irq, &d, iobase, net_irq);
     rx_phys = pmm_alloc_contig(RX_BUFFERS * BUF_SIZE / PAGE_SIZE);
     tx_phys = pmm_alloc_contig(TX_BUFFERS * BUF_SIZE / PAGE_SIZE);
     if (!rx_phys || !tx_phys)
@@ -58,8 +65,12 @@ int virtio_net_init(void) {
     virtio_ready(iobase);
     outw(iobase + VIRTIO_QUEUE_NOTIFY, 0);
     ready = 1;
-    kprintf("[OK] Network: virtio-net, MAC %02x:%02x:%02x:%02x:%02x:%02x\n",
+    kprintf("[OK] Network: virtio-net, MAC %02x:%02x:%02x:%02x:%02x:%02x",
             net_cfg.mac[0], net_cfg.mac[1], net_cfg.mac[2], net_cfg.mac[3], net_cfg.mac[4], net_cfg.mac[5]);
+    if (irq.line >= 0)
+        kprintf(", IRQ %d\n", irq.line);
+    else
+        kprintf(", polling\n");
     return 0;
 }
 
@@ -89,6 +100,20 @@ int virtio_net_send(const void *frame, uint64_t len) {
     net_cfg.tx_bytes += len;
     mutex_unlock(&tx_lock);
     return 0;
+}
+
+int virtio_net_wait(void) {
+    if (!virtio_irq_active(&irq))
+        return 0;
+    if (!virtq_pending(&rxq))
+        sem_wait(&irq.event);
+    while (sem_trywait(&irq.event))
+        ;
+    return 1;
+}
+
+uint64_t virtio_net_interrupts(void) {
+    return irq.count;
 }
 
 int virtio_net_poll(void *frame, uint64_t max) {

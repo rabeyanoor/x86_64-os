@@ -1,6 +1,7 @@
 #include <drivers/virtio.h>
 #include <arch/io.h>
 #include <mm/pmm.h>
+#include <arch/pic.h>
 
 uint32_t virtio_start(uint16_t iobase, uint32_t features) {
     outb(iobase + VIRTIO_STATUS, 0);
@@ -62,4 +63,33 @@ int virtq_poll(struct virtq *q, uint32_t *id, uint32_t *len) {
         *len = e->len;
     q->last_used++;
     return 1;
+}
+
+int virtq_pending(struct virtq *q) {
+    return q->used[1] != q->last_used;
+}
+
+int virtio_irq_attach(struct virtio_irq *v, const struct pci_device *d, uint16_t iobase, irq_handler_t handler) {
+    v->iobase = iobase;
+    v->seen = 0;
+    v->count = 0;
+    sem_init(&v->event, 0);
+    v->line = pci_irq(d);
+    if (v->line < 0 || irq_register((uint8_t)v->line, handler)) {
+        v->line = -1;
+        return -1;
+    }
+    return 0;
+}
+
+void virtio_irq_handle(struct virtio_irq *v) {
+    if (v->line < 0 || !(inb(v->iobase + VIRTIO_ISR) & 1))
+        return;
+    v->count++;
+    v->seen = 1;
+    sem_post(&v->event);
+}
+
+int virtio_irq_active(struct virtio_irq *v) {
+    return v->line >= 0 && v->seen && interrupts_enabled();
 }
