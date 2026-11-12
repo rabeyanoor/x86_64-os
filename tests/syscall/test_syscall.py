@@ -1,4 +1,5 @@
 import re
+import time
 from harness import Machine, check
 
 
@@ -58,6 +59,20 @@ def run():
             out = m.output("ps")
             running = re.search(r"threads\s+(READY|RUNNING|BLOCKED|NEW)", out)
             check("threads: kill stops a process with running threads", running is None, out)
+        out = m.output("cat /dev/console &")
+        cp = re.search(r"\[(\d+)\] running", out)
+        if cp:
+            m.output("kill " + cp.group(1))
+            m.output("echo reap")
+            out = m.output("ps")
+            check("tty: kill stops a process waiting for keyboard input", re.search(r"\bcat\b", out) is None, out)
+        m.type("sleep 60\n")
+        time.sleep(1.5)
+        m.monitor("sendkey ctrl-c", 0.3)
+        check("tty: Ctrl+C interrupts the foreground program", m.wait_for(r"\[interrupted\]", 10), m.log()[-300:])
+        m.wait_for(r"minios> ", 10)
+        out = m.output("echo after ctrl-c")
+        check("tty: the shell keeps working after Ctrl+C", "after ctrl-c" in out, out)
         out = m.output("exit")
         check("syscall: init restarts the shell after exit (fork + execve)", "starting a new one" in out or "minios>" in out, out)
         out = m.output("whoami")
