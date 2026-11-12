@@ -27,7 +27,10 @@ int elf_load(uint64_t *pml4, const uint8_t *image, uint64_t size, uint64_t *entr
         return -1;
     if (h->ident[4] != 2 || h->machine != 0x3E || h->type != 2)
         return -1;
-    if (h->phoff + (uint64_t)h->phnum * sizeof(struct elf_phdr) > size)
+    if (h->phentsize != sizeof(struct elf_phdr) || h->phoff > size ||
+        (uint64_t)h->phnum * sizeof(struct elf_phdr) > size - h->phoff)
+        return -1;
+    if (h->entry < PAGE_SIZE || h->entry >= USER_TOP)
         return -1;
 
     uint64_t highest = 0;
@@ -35,7 +38,9 @@ int elf_load(uint64_t *pml4, const uint8_t *image, uint64_t size, uint64_t *entr
         const struct elf_phdr *ph = (const struct elf_phdr *)(image + h->phoff) + i;
         if (ph->type != PT_LOAD || ph->memsz == 0)
             continue;
-        if (ph->offset + ph->filesz > size || ph->vaddr + ph->memsz >= USER_TOP || ph->filesz > ph->memsz)
+        if (ph->filesz > size || ph->offset > size - ph->filesz || ph->filesz > ph->memsz)
+            return -1;
+        if (ph->vaddr < PAGE_SIZE || ph->memsz > USER_TOP || ph->vaddr > USER_TOP - ph->memsz)
             return -1;
 
         uint64_t flags = PTE_USER;
