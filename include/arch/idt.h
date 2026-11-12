@@ -12,4 +12,5 @@ struct regs {
 typedef void (*irq_handler_t)(struct regs *r);
 
 void idt_init(void);
-void irq_register(uint8_t irq, irq_handler_t handler);
+int irq_register(uint8_t irq, irq_handler_t handler);
+uint64_t irq_count(uint8_t irq);

@@ -56,6 +56,12 @@ static inline void invlpg(uint64_t addr) {
     asm volatile ("invlpg (%0)" : : "r"(addr) : "memory");
 }
 
+static inline int interrupts_enabled(void) {
+    uint64_t flags;
+    asm volatile ("pushfq; pop %0" : "=r"(flags));
+    return (flags >> 9) & 1;
+}
+
 static inline uint64_t irq_save(void) {
     uint64_t flags;
     asm volatile ("pushfq; pop %0; cli" : "=r"(flags) : : "memory");
