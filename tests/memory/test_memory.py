@@ -14,7 +14,9 @@ def run():
         for name in ["allocate and free 1000 blocks", "no memory leak after 30 processes",
                      "pages are allocated on first touch", "invalid access to address 0",
                      "user write to kernel memory", "access past the heap end",
-                     "huge allocation fails cleanly", "sbrk refuses a 1 TB request"]:
+                     "huge allocation fails cleanly", "sbrk refuses a 1 TB request",
+                     "fork shares pages instead of copying them (copy-on-write)",
+                     "a write after fork copies only that page, the parent keeps its data"]:
             check("memory: " + name, re.search(r"PASS  " + re.escape(name), out), out)
         out = m.output("stress 50", 120)
         leak = re.search(r"free (\d+) KB -> (\d+) KB", out)

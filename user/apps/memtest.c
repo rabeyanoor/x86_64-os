@@ -93,6 +93,29 @@ int main(void) {
     st = child_status(past_heap);
     check("access past the heap end is a page fault", st == -142);
 
+    char *big = sbrk(4 * 1024 * 1024);
+    for (int i = 0; i < 4 * 1024 * 1024; i += 4096)
+        big[i] = 'P';
+    struct mem_info m0, m1;
+    meminfo(&m0);
+    int child = fork();
+    if (child == 0) {
+        struct mem_info c0, c1;
+        meminfo(&c0);
+        for (int i = 0; i < 64 * 4096; i += 4096)
+            big[i] = 'C';
+        meminfo(&c1);
+        uint64_t copies = c1.cow_copies - c0.cow_copies;
+        exit(copies >= 64 && copies < 80 && big[0] == 'C' ? 7 : 1);
+    }
+    uint64_t after_fork = free_kb();
+    int cst = wait(child);
+    meminfo(&m1);
+    printf("      fork with 4 MB of heap used %lu KB; the child copied %lu pages on write\n",
+           m0.free_kb > after_fork ? m0.free_kb - after_fork : 0, m1.cow_copies - m0.cow_copies);
+    check("fork shares pages instead of copying them (copy-on-write)", m0.free_kb - after_fork < 1024);
+    check("a write after fork copies only that page, the parent keeps its data", cst == 7 && big[0] == 'P');
+
     check("huge allocation fails cleanly", malloc((size_t)1 << 40) == 0);
     check("sbrk refuses a 1 TB request", sbrk((int64_t)1 << 40) == (void *)-1);
 
