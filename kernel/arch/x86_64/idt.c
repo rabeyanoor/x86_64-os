@@ -76,6 +76,9 @@ static void exception(struct regs *r) {
             r->vector, exception_names[r->vector], r->error);
     if (r->vector == 14) {
         uint64_t cr2 = read_cr2();
+        kprintf("[ERROR] Page fault detected\n");
+        kprintf("CR2: 0x%016lx\n", cr2);
+        kprintf("Error Code: 0x%08lx\n", r->error);
         kprintf("    page fault at 0x%016lx: %s, %s, %s mode\n", cr2,
                 r->error & 1 ? "protection violation" : "page not present",
                 r->error & 2 ? "write" : "read",
@@ -88,7 +91,7 @@ static void exception(struct regs *r) {
     kprintf("    RBP=%016lx  R8 =%016lx  R9 =%016lx\n", r->rbp, r->r8, r->r9);
     kprintf("    R10=%016lx  R11=%016lx  R12=%016lx\n", r->r10, r->r11, r->r12);
     kprintf("    R13=%016lx  R14=%016lx  R15=%016lx\n", r->r13, r->r14, r->r15);
-    kprintf("System halted.\n");
+    kprintf("\n[KERNEL PANIC]\nMiniOS stopped safely.\n");
     halt_forever();
 }
 
