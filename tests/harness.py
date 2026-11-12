@@ -178,6 +178,12 @@ class Machine:
         self.monitor("screendump " + path, 1.0)
 
     def stop(self):
+        report = os.environ.get("UBSAN_LOG")
+        if report:
+            lines = [l for l in self.log().splitlines() if "UBSAN:" in l]
+            if lines:
+                with open(report, "a") as f:
+                    f.write("\n".join(lines) + "\n")
         if self.mon:
             self.mon.close()
         self.proc.kill()

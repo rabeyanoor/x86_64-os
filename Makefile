@@ -17,6 +17,9 @@ CFLAGS := -O2 -g -std=gnu11 -Wall -Wextra \
           -m64 -march=x86-64 -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -mno-80387 \
           -mcmodel=kernel -ffunction-sections -fdata-sections \
           -I include -MMD -MP
+ifeq ($(SANITIZE),1)
+CFLAGS += -fsanitize=undefined -fno-sanitize=alignment
+endif
 NASMFLAGS := -f elf64 -g -F dwarf
 LDFLAGS := -nostdlib -static -no-pie -Wl,--gc-sections -Wl,-z,max-page-size=0x1000 \
            -Wl,-z,noexecstack -Wl,--build-id=none -T linker.ld
