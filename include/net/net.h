@@ -39,6 +39,7 @@ int eth_send(const uint8_t *dst, uint16_t type, const void *payload, uint64_t le
 void eth_receive(const uint8_t *frame, uint64_t len);
 
 void arp_receive(const uint8_t *packet, uint64_t len);
+void arp_learn(uint32_t ip, const uint8_t *mac);
 int arp_resolve(uint32_t ip, uint8_t *mac, int timeout_ms);
 int arp_entry(int index, uint32_t *ip, uint8_t *mac);
 
@@ -63,10 +64,15 @@ int tcp_connect(uint32_t dst, uint16_t port, int timeout_ms);
 int64_t tcp_send(int conn, const void *data, uint64_t len);
 int64_t tcp_recv(int conn, void *buf, uint64_t max, int timeout_ms);
 void tcp_close(int conn);
+int tcp_listen(uint16_t port);
+int tcp_accept(int listener, int timeout_ms, uint32_t *ip, uint16_t *port);
+void tcp_unlisten(int listener);
 
 int socket_create(int type, int owner);
 int socket_connect_as(int s, int owner, uint32_t ip, uint16_t port);
 int64_t socket_send_as(int s, int owner, const void *buf, uint64_t len);
 int64_t socket_recv_as(int s, int owner, void *buf, uint64_t len, int timeout_ms);
 int socket_close_as(int s, int owner);
+int socket_listen_as(int s, int owner, uint16_t port);
+int socket_accept_as(int s, int owner, int timeout_ms, uint32_t *ip);
 void socket_close_owner(int owner);

@@ -10,6 +10,7 @@ struct socket {
     uint32_t ip;
     uint16_t port;
     int connected;
+    int listening;
 };
 
 static struct socket socks[SOCKETS];
@@ -85,7 +86,9 @@ int socket_close_as(int s, int owner) {
     struct socket *k = get(s, owner);
     if (!k)
         return -EBADF;
-    if (k->type == SOCK_TCP && k->handle >= 0)
+    if (k->type == SOCK_TCP && k->listening)
+        tcp_unlisten(k->handle);
+    else if (k->type == SOCK_TCP && k->handle >= 0)
         tcp_close(k->handle);
     if (k->type == SOCK_UDP)
         udp_close(k->handle);
@@ -97,4 +100,37 @@ void socket_close_owner(int owner) {
     for (int i = 0; i < SOCKETS; i++)
         if (socks[i].used && socks[i].owner == owner)
             socket_close_as(i, owner);
+}
+
+int socket_listen_as(int s, int owner, uint16_t port) {
+    struct socket *k = get(s, owner);
+    if (!k || k->type != SOCK_TCP || k->connected || k->listening)
+        return -EBADF;
+    int l = tcp_listen(port);
+    if (l < 0)
+        return l;
+    k->handle = l;
+    k->port = port;
+    k->listening = 1;
+    return 0;
+}
+
+int socket_accept_as(int s, int owner, int timeout_ms, uint32_t *ip) {
+    struct socket *k = get(s, owner);
+    if (!k || !k->listening)
+        return -EBADF;
+    uint16_t port;
+    int conn = tcp_accept(k->handle, timeout_ms, ip, &port);
+    if (conn < 0)
+        return conn;
+    int id = socket_create(SOCK_TCP, owner);
+    if (id < 0) {
+        tcp_close(conn);
+        return id;
+    }
+    socks[id].handle = conn;
+    socks[id].ip = ip ? *ip : 0;
+    socks[id].port = port;
+    socks[id].connected = 1;
+    return id;
 }

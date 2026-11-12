@@ -534,7 +534,23 @@ static int64_t sys_setfg(struct syscall_frame *f) {
     return 0;
 }
 
+static int64_t sys_listen(struct syscall_frame *f) {
+    return socket_listen_as((int)f->rdi, cur()->pid, (uint16_t)f->rsi);
+}
+
+static int64_t sys_accept(struct syscall_frame *f) {
+    uint32_t ip = 0;
+    if (f->rdx && !user_check(f->rdx, sizeof ip, 1))
+        return -EFAULT;
+    int timeout = f->rsi > 600000 ? 600000 : (int)f->rsi;
+    int r = socket_accept_as((int)f->rdi, cur()->pid, timeout, &ip);
+    if (r >= 0 && f->rdx)
+        *(uint32_t *)f->rdx = ip;
+    return r;
+}
+
 const syscall_fn syscall_table[SYS_COUNT] = {
+    [SYS_LISTEN] = sys_listen, [SYS_ACCEPT] = sys_accept,
     [SYS_SETFG] = sys_setfg,
     [SYS_USBINFO] = sys_usbinfo,
     [SYS_MUTEX_CREATE] = sys_mutex_create, [SYS_MUTEX_LOCK] = sys_mutex_lock,

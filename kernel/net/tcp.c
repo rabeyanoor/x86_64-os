@@ -14,7 +14,10 @@
 #define PSH 0x08
 #define ACK 0x10
 
-enum { CLOSED, SYN_SENT, ESTABLISHED, FIN_SENT };
+enum { CLOSED, SYN_SENT, SYN_RCVD, ESTABLISHED, FIN_SENT };
+
+#define LISTENERS 4
+#define BACKLOG   8
 
 struct tcb {
     int used, state;
@@ -24,9 +27,19 @@ struct tcb {
     uint8_t rx[RX_SIZE];
     uint32_t rx_len;
     int peer_closed, reset;
+    int listener;
 };
 
 static struct tcb conns[TCP_CONNS];
+
+struct listener {
+    int used;
+    uint16_t port;
+    int queue[BACKLOG];
+    int head, count;
+};
+
+static struct listener listeners[LISTENERS];
 static uint16_t next_port = 50000;
 
 static int seq_after(uint32_t a, uint32_t b) {
@@ -59,6 +72,23 @@ static int send_segment(struct tcb *t, uint8_t flags, uint32_t seq, const void *
     return ipv4_send(t->rip, IP_PROTO_TCP, seg, total);
 }
 
+static void send_reset(uint32_t dst, uint16_t lport, uint16_t rport, uint32_t seq, uint32_t ack) {
+    uint8_t seg[20];
+    memset(seg, 0, sizeof seg);
+    seg[0] = lport >> 8; seg[1] = lport & 0xFF;
+    seg[2] = rport >> 8; seg[3] = rport & 0xFF;
+    uint32_t s = htonl(seq), a = htonl(ack);
+    memcpy(seg + 4, &s, 4);
+    memcpy(seg + 8, &a, 4);
+    seg[12] = 5 << 4;
+    seg[13] = RST | ACK;
+    uint32_t src = net_cfg.ip;
+    uint32_t sum = (src >> 16) + (src & 0xFFFF) + (dst >> 16) + (dst & 0xFFFF) + IP_PROTO_TCP + sizeof seg;
+    uint16_t c = net_checksum(seg, sizeof seg, sum);
+    memcpy(seg + 16, &c, 2);
+    ipv4_send(dst, IP_PROTO_TCP, seg, sizeof seg);
+}
+
 void tcp_receive(uint32_t src, const uint8_t *p, uint64_t len) {
     if (len < 20)
         return;
@@ -81,7 +111,36 @@ void tcp_receive(uint32_t src, const uint8_t *p, uint64_t len) {
         if (conns[i].used && conns[i].rip == src && conns[i].rport == sport && conns[i].lport == dport)
             t = &conns[i];
     if (!t) {
+        struct listener *l = 0;
+        for (int i = 0; i < LISTENERS; i++)
+            if (listeners[i].used && listeners[i].port == dport)
+                l = &listeners[i];
+        if ((flags & SYN) && !(flags & ACK) && l && l->count < BACKLOG) {
+            for (int i = 0; i < TCP_CONNS && !t; i++) {
+                if (conns[i].used)
+                    continue;
+                t = &conns[i];
+                memset(t, 0, sizeof *t);
+                t->used = 1;
+                t->rip = src;
+                t->rport = sport;
+                t->lport = dport;
+                t->iss = (uint32_t)(uptime_ms() * 2654435761u) ^ seq;
+                t->snd_una = t->iss;
+                t->snd_nxt = t->iss + 1;
+                t->rcv_nxt = seq + 1;
+                t->state = SYN_RCVD;
+                t->listener = (int)(l - listeners);
+            }
+            irq_restore(irq);
+            if (t)
+                send_segment(t, SYN | ACK, t->iss, 0, 0);
+            return;
+        }
         irq_restore(irq);
+        if (!(flags & RST))
+            send_reset(src, dport, sport, (flags & ACK) ? ack : 0,
+                       seq + dlen + ((flags & SYN) ? 1 : 0) + ((flags & FIN) ? 1 : 0));
         return;
     }
     if (flags & RST) {
@@ -101,6 +160,19 @@ void tcp_receive(uint32_t src, const uint8_t *p, uint64_t len) {
         }
         irq_restore(irq);
         return;
+    }
+    if (t->state == SYN_RCVD) {
+        if (!(flags & ACK) || ack != t->iss + 1) {
+            irq_restore(irq);
+            return;
+        }
+        t->snd_una = ack;
+        t->state = ESTABLISHED;
+        struct listener *l = &listeners[t->listener];
+        if (l->used && l->count < BACKLOG) {
+            l->queue[(l->head + l->count) % BACKLOG] = (int)(t - conns);
+            l->count++;
+        }
     }
     if ((flags & ACK) && seq_after(ack, t->snd_una) && !seq_after(ack, t->snd_nxt))
         t->snd_una = ack;
@@ -257,4 +329,59 @@ void tcp_close(int conn) {
             sleep(2);
     }
     t->used = 0;
+}
+
+int tcp_listen(uint16_t port) {
+    uint64_t irq = irq_save();
+    int id = -ENOMEM;
+    for (int i = 0; i < LISTENERS; i++)
+        if (listeners[i].used && listeners[i].port == port)
+            id = -EBUSY;
+    for (int i = 0; i < LISTENERS && id == -ENOMEM; i++) {
+        if (!listeners[i].used) {
+            memset(&listeners[i], 0, sizeof listeners[i]);
+            listeners[i].used = 1;
+            listeners[i].port = port;
+            id = i;
+        }
+    }
+    irq_restore(irq);
+    return id;
+}
+
+int tcp_accept(int listener, int timeout_ms, uint32_t *ip, uint16_t *port) {
+    if (listener < 0 || listener >= LISTENERS || !listeners[listener].used)
+        return -EBADF;
+    struct listener *l = &listeners[listener];
+    uint64_t start = uptime_ms();
+    for (;;) {
+        uint64_t irq = irq_save();
+        if (l->count) {
+            int conn = l->queue[l->head];
+            l->head = (l->head + 1) % BACKLOG;
+            l->count--;
+            irq_restore(irq);
+            if (ip)
+                *ip = conns[conn].rip;
+            if (port)
+                *port = conns[conn].rport;
+            return conn;
+        }
+        irq_restore(irq);
+        if (uptime_ms() - start >= (uint64_t)timeout_ms)
+            return -ETIMEDOUT;
+        sleep(2);
+    }
+}
+
+void tcp_unlisten(int listener) {
+    if (listener < 0 || listener >= LISTENERS)
+        return;
+    struct listener *l = &listeners[listener];
+    while (l->count) {
+        tcp_close(l->queue[l->head]);
+        l->head = (l->head + 1) % BACKLOG;
+        l->count--;
+    }
+    l->used = 0;
 }

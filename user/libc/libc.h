@@ -67,6 +67,8 @@ int thread_join(int tid);
 int gettid(void);
 int usbinfo(int index, struct usb_info *out);
 int setfg(int pid);
+int listen(int s, int port);
+int accept(int s, int timeout_ms, uint32_t *ip);
 int64_t http_get(const char *url, int out_fd, char *status, int status_size, int verbose);
 char *strstr(const char *h, const char *n);
 int64_t syscall6(uint64_t n, uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e);

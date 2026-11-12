@@ -79,6 +79,8 @@ int mutex_unlock(int m) { return sys(SYS_MUTEX_UNLOCK, m, 0, 0); }
 int mutex_destroy(int m) { return sys(SYS_MUTEX_DESTROY, m, 0, 0); }
 int usbinfo(int index, struct usb_info *out) { return sys(SYS_USBINFO, index, (uint64_t)out, 0); }
 int setfg(int pid) { return sys(SYS_SETFG, pid, 0, 0); }
+int listen(int s, int port) { return sys(SYS_LISTEN, s, port, 0); }
+int accept(int s, int timeout_ms, uint32_t *ip) { return sys(SYS_ACCEPT, s, timeout_ms, (uint64_t)ip); }
 int gettid(void) { return sys(SYS_GETTID, 0, 0, 0); }
 
 void thread_exit(int code) {
