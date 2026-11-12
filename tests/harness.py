@@ -36,7 +36,7 @@ def make_disk(path):
 
 
 class Machine:
-    def __init__(self, disk=None, network=False):
+    def __init__(self, disk=None, network=False, hostfwd=None):
         self.dir = tempfile.mkdtemp(prefix="minios-test-")
         self.serial = os.path.join(self.dir, "serial.log")
         self.sock_path = os.path.join(self.dir, "monitor.sock")
@@ -48,7 +48,10 @@ class Machine:
             args += ["-drive", "file=%s,if=none,format=raw,id=disk0" % disk,
                      "-device", "virtio-blk-pci,drive=disk0"]
         if network:
-            args += ["-netdev", "user,id=net0", "-device", "virtio-net-pci,netdev=net0,romfile="]
+            netdev = "user,id=net0"
+            if hostfwd:
+                netdev += ",hostfwd=tcp:127.0.0.1:%d-:%d" % hostfwd
+            args += ["-netdev", netdev, "-device", "virtio-net-pci,netdev=net0,romfile="]
         else:
             args += ["-nic", "none"]
         self.proc = subprocess.Popen(args + EXTRA, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
