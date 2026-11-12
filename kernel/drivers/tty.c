@@ -4,6 +4,8 @@
 #include <gui/cursor.h>
 #include <sync/sync.h>
 #include <arch/io.h>
+#include <process/process.h>
+#include <uapi/minios.h>
 
 #define LINE_MAX 256
 #define RING 2048
@@ -14,6 +16,7 @@ static char ring[RING];
 static uint64_t head, tail;
 static semaphore_t lines;
 static mutex_t read_lock;
+static int foreground;
 
 void tty_init(void) {
     sem_init(&lines, 0);
@@ -36,6 +39,15 @@ void tty_input(char c) {
         }
         return;
     }
+    if (c == 3) {
+        echo('^');
+        echo('C');
+        echo('\n');
+        line_len = 0;
+        if (foreground > 1)
+            process_kill(foreground, UID_ROOT);
+        return;
+    }
     if (c != '\n' && (c < ' ' || c > '~'))
         return;
     if (c != '\n' && line_len >= LINE_MAX - 1)
@@ -54,11 +66,19 @@ void tty_input(char c) {
     line_len = 0;
 }
 
+void tty_set_foreground(int pid) {
+    foreground = pid;
+}
+
 int64_t tty_read(char *buf, uint64_t n) {
     if (n == 0)
         return 0;
-    mutex_lock(&read_lock);
-    sem_wait(&lines);
+    if (mutex_lock_interruptible(&read_lock))
+        return -EINTR;
+    if (sem_wait_interruptible(&lines)) {
+        mutex_unlock(&read_lock);
+        return -EINTR;
+    }
     uint64_t flags = irq_save();
     uint64_t got = 0;
     int ended = 0;

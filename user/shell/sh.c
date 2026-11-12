@@ -134,8 +134,12 @@ int main(void) {
                 continue;
             }
             int code = 0;
+            setfg(pid);
             waitpid(pid, &code, 0);
-            if (code != 0)
+            setfg(0);
+            if (code == -9)
+                puts("[interrupted]");
+            else if (code != 0)
                 printf("[exit %d]\n", code);
         }
     }

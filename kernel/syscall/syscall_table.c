@@ -16,6 +16,7 @@
 #include <gui/notification.h>
 #include <sync/umutex.h>
 #include <drivers/usb.h>
+#include <drivers/tty.h>
 
 #define MAX_PROCS 64
 
@@ -525,7 +526,13 @@ static int64_t sys_usbinfo(struct syscall_frame *f) {
     return copy_to_user(f->rsi, &u, sizeof u) ? -EFAULT : 1;
 }
 
+static int64_t sys_setfg(struct syscall_frame *f) {
+    tty_set_foreground((int)f->rdi);
+    return 0;
+}
+
 const syscall_fn syscall_table[SYS_COUNT] = {
+    [SYS_SETFG] = sys_setfg,
     [SYS_USBINFO] = sys_usbinfo,
     [SYS_MUTEX_CREATE] = sys_mutex_create, [SYS_MUTEX_LOCK] = sys_mutex_lock,
     [SYS_MUTEX_UNLOCK] = sys_mutex_unlock, [SYS_MUTEX_DESTROY] = sys_mutex_destroy,
