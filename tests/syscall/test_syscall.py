@@ -15,7 +15,11 @@ def run():
                      "kernel pointer passed to write() is rejected", "unmapped pointer passed to read() is rejected",
                      "read() into read-only code is rejected", "bad path pointer in open() is rejected",
                      "user cannot write /etc/config", "user cannot delete /bin/ls", "user cannot kill init",
-                     "user cannot become root", "user cannot raise its own priority"]:
+                     "user cannot become root", "user cannot raise its own priority",
+                     "ELF with a program header offset that overflows is refused",
+                     "ELF with a segment offset that overflows is refused",
+                     "ELF that maps kernel addresses is refused", "ELF that maps page 0 is refused",
+                     "ELF with an entry point in the kernel is refused"]:
             check("security: " + name, re.search(r"PASS  " + re.escape(name), out), out)
         out = m.output("hello a b")
         check("syscall: exec passes argv and malloc works", "argv[2] = b" in out and "malloc works" in out, out)
