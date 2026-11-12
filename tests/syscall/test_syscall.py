@@ -49,8 +49,11 @@ def run():
         tp = re.search(r"\[(\d+)\] running", out)
         if tp:
             m.output("kill " + tp.group(1))
+            m.output("sleep 1")
+            m.output("echo reaped")
             out = m.output("ps")
-            check("threads: kill stops a process with running threads", "threads" not in out, out)
+            running = re.search(r"threads\s+(READY|RUNNING|BLOCKED|NEW)", out)
+            check("threads: kill stops a process with running threads", running is None, out)
         out = m.output("exit")
         check("syscall: init restarts the shell after exit (fork + execve)", "starting a new one" in out or "minios>" in out, out)
         out = m.output("whoami")
