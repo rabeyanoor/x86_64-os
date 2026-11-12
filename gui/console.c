@@ -28,7 +28,7 @@ void console_draw_char(int64_t x, int64_t y, char c, uint32_t fg, uint32_t bg) {
     unsigned char ch = (unsigned char)c;
     if (ch < 32 || ch > 126)
         ch = '?';
-    const uint8_t *glyph = font8x16[ch - 32];
+    const uint8_t *glyph = font_glyph(ch);
     for (int gy = 0; gy < FONT_H; gy++)
         for (int gx = 0; gx < FONT_W; gx++)
             fb_putpixel(x + gx, y + gy, (glyph[gy] & (0x80 >> gx)) ? fg : bg);

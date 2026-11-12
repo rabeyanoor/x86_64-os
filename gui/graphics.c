@@ -34,7 +34,7 @@ void gfx_char(struct surface *s, int x, int y, char ch, uint32_t fg) {
     unsigned char c = (unsigned char)ch;
     if (c < 32 || c > 126)
         c = '?';
-    const uint8_t *g = font8x16[c - 32];
+    const uint8_t *g = font_glyph(c);
     for (int gy = 0; gy < 16; gy++) {
         int py = y + gy;
         if (py < s->cy0 || py >= s->cy1 || !g[gy])
