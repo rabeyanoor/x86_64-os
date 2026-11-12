@@ -79,6 +79,7 @@ struct proc_info {
 
 struct mem_info {
     uint64_t total_kb, free_kb, used_kb, kernel_kb, heap_kb, user_kb, page_size;
+    uint64_t page_faults, cow_copies;
 };
 
 struct sys_info {

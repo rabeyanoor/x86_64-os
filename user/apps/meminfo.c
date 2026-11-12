@@ -13,7 +13,8 @@ int main(void) {
     printf("Used Memory:    %lu MB\n", m.used_kb / 1024);
     printf("User Memory:    %lu KB\n", m.user_kb);
     printf("Kernel Heap:    %lu KB\n", m.heap_kb);
-    printf("Page Size:      %lu bytes\n\n", m.page_size);
+    printf("Page Size:      %lu bytes\n", m.page_size);
+    printf("Page faults:    %lu demand-paged, %lu copy-on-write copies\n\n", m.page_faults, m.cow_copies);
     puts("Paging: Enabled");
     puts("Virtual Memory: Active");
     puts("Heap Allocator: Ready");

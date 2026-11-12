@@ -7,6 +7,7 @@
 #include <mm/pmm.h>
 #include <mm/vmm.h>
 #include <mm/heap.h>
+#include <mm/page_fault.h>
 #include <drivers/timer.h>
 #include <arch/power.h>
 #include <arch/cpu.h>
@@ -288,6 +289,8 @@ static int64_t sys_meminfo(struct syscall_frame *f) {
     struct mem_info m;
     memset(&m, 0, sizeof m);
     m.page_size = PAGE_SIZE;
+    m.page_faults = page_faults_handled();
+    m.cow_copies = page_fault_cow_copies();
     m.total_kb = pmm_total_pages() * PAGE_SIZE / 1024;
     m.free_kb = pmm_free_pages() * PAGE_SIZE / 1024;
     m.used_kb = m.total_kb - m.free_kb;
