@@ -3,6 +3,10 @@
 int main(void) {
     int counter = 100;
     char *note = malloc(32);
+    if (!note) {
+        puts("forktest: out of memory");
+        return 1;
+    }
     strcpy(note, "parent data");
     int parent = getpid();
 

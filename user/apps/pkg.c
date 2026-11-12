@@ -25,12 +25,21 @@ static int load(const char *path, struct archive *a) {
     if (stat(path, &st) < 0 || st.type != DT_FILE)
         return -1;
     a->data = malloc(st.size + 1);
-    int fd = open(path, O_READ);
-    if (!a->data || fd < 0)
+    if (!a->data)
         return -1;
-    a->size = (uint64_t)read(fd, a->data, st.size);
+    int fd = open(path, O_READ);
+    if (fd < 0) {
+        free(a->data);
+        return -1;
+    }
+    int64_t n = read(fd, a->data, st.size);
     close(fd);
-    return a->size == st.size ? 0 : -1;
+    a->size = n > 0 ? (uint64_t)n : 0;
+    if (a->size != st.size) {
+        free(a->data);
+        return -1;
+    }
+    return 0;
 }
 
 typedef int (*entry_fn)(const char *name, const uint8_t *data, uint64_t size, void *ctx);
@@ -114,8 +123,12 @@ static int cmd_list(void) {
         snprintf(path, sizeof path, "%s/%s", REPO, d.name);
         struct archive a;
         struct manifest m;
-        if (load(path, &a) < 0 || read_manifest(&a, &m) < 0)
+        if (load(path, &a) < 0)
             continue;
+        if (read_manifest(&a, &m) < 0) {
+            free(a.data);
+            continue;
+        }
         char have[16];
         const char *status = installed_version(m.name, have, sizeof have) ? "installed" : "-";
         printf("%-10s %-8s %-10s %s\n", m.name, m.version, status, m.description);
@@ -178,10 +191,12 @@ static const char *fetch(const char *what, char *tmp) {
             snprintf(path, sizeof path, "%s/%s", REPO, d.name);
             struct archive a;
             struct manifest m;
-            if (load(path, &a) == 0 && read_manifest(&a, &m) == 0 && strcmp(m.name, what) == 0) {
-                free(a.data);
+            if (load(path, &a) < 0)
+                continue;
+            int found = read_manifest(&a, &m) == 0 && strcmp(m.name, what) == 0;
+            free(a.data);
+            if (found)
                 return path;
-            }
         }
         return 0;
     }
@@ -205,8 +220,13 @@ static int cmd_install(const char *what) {
     const char *path = fetch(what, tmp);
     struct archive a;
     struct manifest m;
-    if (!path || load(path, &a) < 0 || read_manifest(&a, &m) < 0) {
+    if (!path || load(path, &a) < 0) {
         printf("pkg: %s: package not found\n", what);
+        return 1;
+    }
+    if (read_manifest(&a, &m) < 0) {
+        printf("pkg: %s: not a valid package\n", what);
+        free(a.data);
         return 1;
     }
     char have[16];
@@ -218,6 +238,7 @@ static int cmd_install(const char *what) {
     struct install_ctx c = { open(list, O_CREATE | O_TRUNC), 0, 0 };
     if (c.list_fd < 0) {
         printf("pkg: cannot record %s: %s\n", list, strerror(errno));
+        free(a.data);
         return 1;
     }
     write(c.list_fd, m.version, strlen(m.version));
@@ -268,8 +289,14 @@ static int cmd_info(const char *name) {
     const char *path = fetch(name, tmp);
     struct archive a;
     struct manifest m;
-    if (!path || load(path, &a) < 0 || read_manifest(&a, &m) < 0) {
+    if (!path || load(path, &a) < 0) {
         printf("pkg: %s: package not found\n", name);
+        return 1;
+    }
+    int bad = read_manifest(&a, &m) < 0;
+    free(a.data);
+    if (bad) {
+        printf("pkg: %s: not a valid package\n", name);
         return 1;
     }
     char have[16];
