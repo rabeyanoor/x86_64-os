@@ -25,3 +25,6 @@ void sem_init(semaphore_t *s, int64_t count);
 void sem_wait(semaphore_t *s);
 void sem_post(semaphore_t *s);
 int sem_trywait(semaphore_t *s);
+int sem_wait_interruptible(semaphore_t *s);
+int mutex_lock_interruptible(mutex_t *m);
+int thread_killed(struct thread *t);

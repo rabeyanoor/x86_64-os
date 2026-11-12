@@ -22,6 +22,10 @@ struct process *process_current(void) {
     return t ? t->proc : 0;
 }
 
+int thread_killed(struct thread *t) {
+    return t && t->proc && t->proc->killed;
+}
+
 struct process *process_find(int pid) {
     for (struct process *p = procs; p; p = p->next)
         if (p->pid == pid)

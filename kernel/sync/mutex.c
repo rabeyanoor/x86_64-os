@@ -48,6 +48,26 @@ int mutex_lock_checked(mutex_t *m) {
     return lock(m, 1);
 }
 
+int mutex_lock_interruptible(mutex_t *m) {
+    uint64_t flags = irq_save();
+    struct thread *me = thread_current();
+    while (m->locked) {
+        if (thread_killed(me)) {
+            irq_restore(flags);
+            return -EINTR;
+        }
+        me->waiting_on = m;
+        waitqueue_push(&m->waiters, me);
+        thread_block();
+        me->waiting_on = 0;
+        waitqueue_remove(&m->waiters, me);
+    }
+    m->locked = 1;
+    m->owner = me;
+    irq_restore(flags);
+    return 0;
+}
+
 int deadlocks_detected(void) {
     return deadlocks;
 }

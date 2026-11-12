@@ -1,6 +1,7 @@
 #include <sync/sync.h>
 #include <sync/waitqueue.h>
 #include <arch/io.h>
+#include <uapi/minios.h>
 
 void sem_init(semaphore_t *s, int64_t count) {
     s->count = count;
@@ -15,6 +16,23 @@ void sem_wait(semaphore_t *s) {
     }
     s->count--;
     irq_restore(flags);
+}
+
+int sem_wait_interruptible(semaphore_t *s) {
+    uint64_t flags = irq_save();
+    struct thread *me = thread_current();
+    while (s->count <= 0) {
+        if (thread_killed(me)) {
+            irq_restore(flags);
+            return -EINTR;
+        }
+        waitqueue_push(&s->waiters, me);
+        thread_block();
+        waitqueue_remove(&s->waiters, me);
+    }
+    s->count--;
+    irq_restore(flags);
+    return 0;
 }
 
 int sem_trywait(semaphore_t *s) {
