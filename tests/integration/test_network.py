@@ -45,6 +45,9 @@ def run():
         check("net: TCP download over HTTP", "200 OK, %d bytes received" % len(data) in out, out)
         out = m.output("cat page.txt", 60)
         check("net: downloaded file matches", data[:64] in out and data[-64:] in out)
+        check("net: virtio-net works from interrupts instead of polling",
+              re.search(r"virtio-net, MAC [0-9a-f:]+, IRQ \d+", m.log()) and "virtio-net now waits for interrupts" in m.log(),
+              m.log()[-600:])
         out = m.output("nslookup example.com", 20)
         if "Address:" in out:
             check("net: DNS resolves a name", re.search(r"Address: \d+\.\d+\.\d+\.\d+", out))

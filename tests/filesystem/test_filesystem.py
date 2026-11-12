@@ -89,6 +89,8 @@ def persistence():
         log = m.log()
         check("disk: virtio-blk is detected", "[OK] Disk: virtio-blk, 64 MB" in log, log[-400:])
         check("disk: FAT32 is mounted at /disk", "[OK] Mounted /dev/vda (fat32) at /disk" in log)
+        check("disk: virtio-blk works from interrupts instead of polling",
+              re.search(r"virtio-blk, 64 MB, IRQ \d+", log) and "virtio-blk now waits for interrupts" in log, log[-600:])
         m.output("mkdir /disk/docs")
         m.output('write /disk/docs/note.txt "saved on disk"')
         m.output("cp /bin/hello /disk/hello")
