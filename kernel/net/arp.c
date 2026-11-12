@@ -14,7 +14,7 @@ struct arp_entry {
 static struct arp_entry table[ARP_ENTRIES];
 static int next_slot;
 
-static void learn(uint32_t ip, const uint8_t *mac) {
+void arp_learn(uint32_t ip, const uint8_t *mac) {
     uint64_t flags = irq_save();
     int slot = -1;
     for (int i = 0; i < ARP_ENTRIES; i++)
@@ -70,7 +70,7 @@ void arp_receive(const uint8_t *p, uint64_t len) {
     sip = ntohl(sip);
     tip = ntohl(tip);
     if (sip)
-        learn(sip, p + 8);
+        arp_learn(sip, p + 8);
     if (op == 1 && net_cfg.ip && tip == net_cfg.ip)
         send_arp(2, p + 8, sip);
 }

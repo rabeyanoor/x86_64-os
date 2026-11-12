@@ -46,8 +46,14 @@ void eth_receive(const uint8_t *frame, uint64_t len) {
     uint16_t type = (uint16_t)(frame[12] << 8 | frame[13]);
     if (type == ETH_TYPE_ARP)
         arp_receive(frame + 14, len - 14);
-    else if (type == ETH_TYPE_IPV4)
+    else if (type == ETH_TYPE_IPV4) {
+        if (len >= 34 && net_cfg.ip && net_cfg.netmask) {
+            uint32_t src = (uint32_t)frame[26] << 24 | (uint32_t)frame[27] << 16 | (uint32_t)frame[28] << 8 | frame[29];
+            if ((src & net_cfg.netmask) == (net_cfg.ip & net_cfg.netmask))
+                arp_learn(src, frame + 6);
+        }
         ipv4_receive(frame + 14, len - 14);
+    }
     else
         net_cfg.dropped++;
 }
