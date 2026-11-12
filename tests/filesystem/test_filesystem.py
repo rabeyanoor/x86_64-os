@@ -94,8 +94,19 @@ def persistence():
         m.output("cp /bin/hello /disk/hello")
         m.output("touch /disk/gone.txt")
         m.output("rm /disk/gone.txt")
-        out = m.output("write /disk/Upper.txt x")
-        check("disk: names that are not 8.3 lowercase are refused", "invalid argument" in out, out)
+        m.output('write "/disk/My Notes.txt" "long name works"')
+        m.output("mkdir /disk/Project-Files")
+        m.output("write /disk/Project-Files/a_very_long_file_name_for_testing.txt deep")
+        m.output("write /disk/README.TXT upper")
+        m.output("write /disk/temporary-long-name.txt x")
+        m.output("rm /disk/temporary-long-name.txt")
+        out = m.output("ls /disk")
+        check("disk: long and mixed-case file names are listed as written",
+              "My Notes.txt" in out and "Project-Files/" in out and "README.TXT" in out, out)
+        out = m.output('cat "/disk/my notes.txt"')
+        check("disk: name lookup ignores case like FAT does", "long name works" in out, out)
+        out = m.output("write /disk/bad?name x")
+        check("disk: names with characters FAT forbids are refused", "invalid argument" in out, out)
         out = m.output("df")
         check("disk: df shows the disk", re.search(r"/disk +fat32 +\d+", out), out)
         out = m.output("umount /disk")
@@ -114,12 +125,19 @@ def persistence():
         out = m.output("/disk/hello from disk")
         check("disk: a program copied to the disk runs after a reboot", "argv[2] = disk" in out, out)
         out = m.output("ls /disk")
-        check("disk: a deleted file stays deleted", "gone.txt" not in out, out)
+        check("disk: a deleted file stays deleted", "gone.txt" not in out and "temporary-long-name" not in out, out)
+        out = m.output('cat "/disk/My Notes.txt"')
+        check("disk: a file with a long name survives a reboot", "long name works" in out, out)
+        out = m.output("cat /disk/Project-Files/a_very_long_file_name_for_testing.txt")
+        check("disk: a 37-character name in a long-named directory survives a reboot", "deep" in out, out)
     finally:
         m.stop()
     if shutil.which("fsck.fat"):
         r = subprocess.run(["fsck.fat", "-n", disk], capture_output=True, text=True)
         check("disk: fsck.fat finds no errors in the image", r.returncode == 0, r.stdout + r.stderr)
+        r = subprocess.run(["fsck.fat", "-n", "-l", disk], capture_output=True, text=True)
+        check("disk: Linux reads the long names MiniOS wrote",
+              "/My Notes.txt (MYNOTE~1.TXT)" in r.stdout and "a_very_long_file_name_for_testing.txt" in r.stdout, r.stdout)
     shutil.rmtree(folder, ignore_errors=True)
 
 
