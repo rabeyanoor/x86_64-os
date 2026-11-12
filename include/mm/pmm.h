@@ -15,6 +15,8 @@ void pmm_init(struct limine_memmap_response *memmap, uint64_t hhdm);
 uint64_t pmm_alloc(void);
 uint64_t pmm_alloc_contig(uint64_t count);
 void pmm_free(uint64_t phys);
+void pmm_ref(uint64_t phys);
+int pmm_refcount(uint64_t phys);
 void *alloc_page(void);
 void free_page(void *page);
 uint64_t pmm_free_pages(void);
