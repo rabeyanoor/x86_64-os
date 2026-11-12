@@ -171,3 +171,19 @@ int vmm_user_access(uint64_t *pml4, uint64_t virt, int write) {
 int map_page(uintptr_t virtual_addr, uintptr_t physical_addr) {
     return vmm_map(virtual_addr, physical_addr, PTE_WRITE | PTE_NX) ? 0 : -1;
 }
+
+int vmm_kernel_writable(uint64_t virt) {
+    uint64_t *t = kernel_pml4;
+    int shifts[4] = { 39, 30, 21, 12 };
+    for (int level = 0; level < 4; level++) {
+        uint64_t e = t[(virt >> shifts[level]) & 0x1FF];
+        if (!(e & PTE_PRESENT))
+            return -1;
+        if (!(e & PTE_WRITE))
+            return 0;
+        if (level == 3 || (level > 0 && (e & PTE_HUGE)))
+            return 1;
+        t = PHYS_TO_VIRT(e & PTE_ADDR);
+    }
+    return 1;
+}

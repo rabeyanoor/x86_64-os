@@ -25,6 +25,7 @@ uint64_t *vmm_walk(uint64_t *pml4, uint64_t virt, bool create, uint64_t flags);
 uint64_t vmm_user_pages(uint64_t *pml4);
 int vmm_user_access(uint64_t *pml4, uint64_t virt, int write);
 int map_page(uintptr_t virtual_addr, uintptr_t physical_addr);
+int vmm_kernel_writable(uint64_t virt);
 bool vmm_map_in(uint64_t *pml4, uint64_t virt, uint64_t phys, uint64_t flags);
 uint64_t vmm_translate(uint64_t *pml4, uint64_t virt);
 void vmm_switch(uint64_t *pml4);
