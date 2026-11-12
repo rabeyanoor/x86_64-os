@@ -14,4 +14,5 @@ int pci_find(uint16_t vendor, uint16_t device, struct pci_device *out);
 int pci_find_class(uint8_t cls, uint8_t sub, uint8_t prog_if, int skip, struct pci_device *out);
 uint32_t pci_bar(const struct pci_device *d, int index);
 void pci_enable(const struct pci_device *d);
+int pci_irq(const struct pci_device *d);
 int pci_scan(void);

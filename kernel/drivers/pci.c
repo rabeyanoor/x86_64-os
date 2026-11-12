@@ -109,3 +109,11 @@ int pci_scan(void) {
     kprintf("[OK] PCI: %d devices\n", n);
     return n;
 }
+
+int pci_irq(const struct pci_device *d) {
+    uint8_t line = pci_read(d, 0x3C) & 0xFF;
+    uint8_t pin = (pci_read(d, 0x3C) >> 8) & 0xFF;
+    if (pin == 0 || line == 0 || line >= 16 || line == 2)
+        return -1;
+    return line;
+}
