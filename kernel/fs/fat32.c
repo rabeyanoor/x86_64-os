@@ -13,6 +13,7 @@
 #define END_CHAIN    0x0FFFFFFF
 #define DELETED      0xE5
 #define MAX_LFN      20
+#define NAME_MAX_LEN 63
 
 struct raw {
     char name[11];
@@ -26,8 +27,16 @@ struct pos {
     uint32_t off;
 };
 
+struct lfn_state {
+    char name[NAME_MAX_LEN + 1];
+    uint8_t sum;
+    int valid;
+};
+
 struct found {
-    char name[11];
+    const char *want;
+    struct lfn_state lfn_name;
+    char long_name[NAME_MAX_LEN + 1];
     struct raw entry;
     struct pos pos;
     struct pos lfn[MAX_LFN];
@@ -88,6 +97,13 @@ static void free_chain(uint32_t c) {
     }
 }
 
+static const char *strchr_k(const char *s, char c) {
+    for (; *s; s++)
+        if (*s == c)
+            return s;
+    return 0;
+}
+
 static char name_char(char c) {
     if (c >= 'a' && c <= 'z')
         return c - 'a' + 'A';
@@ -124,26 +140,95 @@ static int to_short(const char *name, char out[11]) {
     return 0;
 }
 
-static void from_short(const char raw[11], char *out) {
+static void from_short(const struct raw *e, char *out) {
     int n = 0;
-    for (int i = 0; i < 8 && raw[i] != ' '; i++)
-        out[n++] = raw[i] >= 'A' && raw[i] <= 'Z' ? raw[i] - 'A' + 'a' : raw[i];
-    if (raw[8] != ' ') {
+    int lower_base = e->ntres & 0x08, lower_ext = e->ntres & 0x10;
+    for (int i = 0; i < 8 && e->name[i] != ' '; i++) {
+        char c = e->name[i];
+        out[n++] = lower_base && c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c;
+    }
+    if (e->name[8] != ' ') {
         out[n++] = '.';
-        for (int i = 8; i < 11 && raw[i] != ' '; i++)
-            out[n++] = raw[i] >= 'A' && raw[i] <= 'Z' ? raw[i] - 'A' + 'a' : raw[i];
+        for (int i = 8; i < 11 && e->name[i] != ' '; i++) {
+            char c = e->name[i];
+            out[n++] = lower_ext && c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c;
+        }
     }
     out[n] = 0;
     if (out[0] == 0x05)
         out[0] = (char)0xE5;
 }
 
-int fat_valid_name(const char *name) {
-    char tmp[11];
-    for (const char *p = name; *p; p++)
-        if (*p >= 'A' && *p <= 'Z')
+static int name_equal(const char *a, const char *b) {
+    for (; *a && *b; a++, b++) {
+        char x = *a >= 'A' && *a <= 'Z' ? *a - 'A' + 'a' : *a;
+        char y = *b >= 'A' && *b <= 'Z' ? *b - 'A' + 'a' : *b;
+        if (x != y)
             return 0;
-    return to_short(name, tmp) == 0;
+    }
+    return *a == *b;
+}
+
+static int has_case(const char *name, int upper) {
+    for (const char *p = name; *p; p++)
+        if (upper ? (*p >= 'A' && *p <= 'Z') : (*p >= 'a' && *p <= 'z'))
+            return 1;
+    return 0;
+}
+
+static int needs_long_name(const char *name) {
+    char tmp[11];
+    return to_short(name, tmp) != 0 || (has_case(name, 1) && has_case(name, 0));
+}
+
+int fat_valid_name(const char *name) {
+    int n = (int)strlen(name);
+    if (n == 0 || n > NAME_MAX_LEN || strcmp(name, ".") == 0 || strcmp(name, "..") == 0)
+        return 0;
+    if (name[n - 1] == '.' || name[n - 1] == ' ')
+        return 0;
+    for (const char *p = name; *p; p++)
+        if ((unsigned char)*p < 32 || (unsigned char)*p > 126 || strchr_k("\\/:*?\"<>|", *p))
+            return 0;
+    return 1;
+}
+
+static uint8_t short_sum(const char name[11]) {
+    uint8_t sum = 0;
+    for (int i = 0; i < 11; i++)
+        sum = (uint8_t)(((sum & 1) << 7) + (sum >> 1) + (uint8_t)name[i]);
+    return sum;
+}
+
+static const int lfn_offsets[13] = { 1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30 };
+
+static void lfn_add(struct lfn_state *st, const uint8_t *e) {
+    int ord = e[0] & 0x1F;
+    if (e[0] & 0x40) {
+        memset(st, 0, sizeof *st);
+        st->valid = 1;
+        st->sum = e[13];
+    }
+    if (!st->valid || ord < 1 || e[13] != st->sum) {
+        st->valid = 0;
+        return;
+    }
+    for (int j = 0; j < 13; j++) {
+        uint16_t c = (uint16_t)(e[lfn_offsets[j]] | e[lfn_offsets[j] + 1] << 8);
+        int idx = (ord - 1) * 13 + j;
+        if (c == 0 || c == 0xFFFF)
+            break;
+        if (idx < NAME_MAX_LEN)
+            st->name[idx] = c < 128 ? (char)c : '?';
+    }
+}
+
+static int lfn_take(struct lfn_state *st, const struct raw *e, char *out) {
+    int ok = st->valid && st->sum == short_sum(e->name) && st->name[0];
+    if (ok)
+        strcpy(out, st->name);
+    st->valid = 0;
+    return ok;
 }
 
 static void stamp(struct raw *e, int created) {
@@ -212,26 +297,39 @@ static int find_fn(struct raw *e, const struct pos *p, void *ctx) {
         return 0;
     if ((uint8_t)e->name[0] == DELETED) {
         f->nlfn = 0;
+        f->lfn_name.valid = 0;
         return 0;
     }
     if (e->attr == ATTR_LFN) {
+        if ((uint8_t)e->name[0] & 0x40)
+            f->nlfn = 0;
         if (f->nlfn < MAX_LFN)
             f->lfn[f->nlfn++] = *p;
+        lfn_add(&f->lfn_name, (const uint8_t *)e);
         return 0;
     }
-    if (!(e->attr & ATTR_VOLUME) && memcmp(e->name, f->name, 11) == 0) {
-        f->entry = *e;
-        f->pos = *p;
-        f->ok = 1;
-        return 1;
+    char long_name[NAME_MAX_LEN + 1] = "";
+    int has_long = lfn_take(&f->lfn_name, e, long_name);
+    if (!(e->attr & ATTR_VOLUME)) {
+        char short_name[13];
+        from_short(e, short_name);
+        if ((has_long && name_equal(long_name, f->want)) || name_equal(short_name, f->want)) {
+            f->entry = *e;
+            f->pos = *p;
+            strcpy(f->long_name, has_long ? long_name : short_name);
+            if (!has_long)
+                f->nlfn = 0;
+            f->ok = 1;
+            return 1;
+        }
     }
     f->nlfn = 0;
     return 0;
 }
 
-static int find_in(uint32_t dir, const char name[11], struct found *f) {
+static int find_in(uint32_t dir, const char *name, struct found *f) {
     memset(f, 0, sizeof *f);
-    memcpy(f->name, name, 11);
+    f->want = name;
     if (dir_walk(dir, find_fn, f, 0) < 0)
         return -1;
     return f->ok ? 0 : -1;
@@ -242,7 +340,7 @@ static uint32_t dir_cluster(const struct raw *e) {
     return c ? c : root;
 }
 
-static int resolve(const char *path, uint32_t *parent, char last[11]) {
+static int resolve(const char *path, uint32_t *parent, char *last) {
     uint32_t dir = root;
     const char *p = path;
     while (*p == '/')
@@ -250,65 +348,168 @@ static int resolve(const char *path, uint32_t *parent, char last[11]) {
     if (!*p)
         return 1;
     for (;;) {
-        char part[64];
+        char part[NAME_MAX_LEN + 1];
         int n = 0;
-        while (*p && *p != '/' && n < 63)
+        while (*p && *p != '/') {
+            if (n >= NAME_MAX_LEN)
+                return -1;
             part[n++] = *p++;
+        }
         part[n] = 0;
         while (*p == '/')
             p++;
-        char shortname[11];
-        if (to_short(part, shortname))
-            return -1;
         if (!*p) {
             *parent = dir;
-            memcpy(last, shortname, 11);
+            strcpy(last, part);
             return 0;
         }
         struct found f;
-        if (find_in(dir, shortname, &f) || !(f.entry.attr & ATTR_DIR))
+        if (find_in(dir, part, &f) || !(f.entry.attr & ATTR_DIR))
             return -1;
         dir = dir_cluster(&f.entry);
     }
 }
 
-static int slot_fn(struct raw *e, const struct pos *p, void *ctx) {
-    if (e->name[0] == 0 || (uint8_t)e->name[0] == DELETED) {
-        *(struct pos *)ctx = *p;
-        return 1;
+static int find_slots(uint32_t dir, int count, struct pos *out) {
+    int run = 0;
+    uint32_t last = dir, guard = 0;
+    for (uint32_t c = dir; !is_end(c) && guard++ <= nclusters; c = next_of(c)) {
+        last = c;
+        for (uint32_t s = 0; s < spc; s++) {
+            uint64_t lba = cluster_lba(c) + s;
+            if (blk_read(lba, 1, sec))
+                return -1;
+            for (uint32_t i = 0; i < SECTOR_SIZE / 32; i++) {
+                uint8_t first = sec[32 * i];
+                if (first == 0 || first == DELETED) {
+                    out[run].lba = lba;
+                    out[run].off = 32 * i;
+                    if (++run == count)
+                        return 0;
+                } else {
+                    run = 0;
+                }
+            }
+        }
+    }
+    while (run < count) {
+        uint32_t c = alloc_cluster(last, 1);
+        if (!c)
+            return -1;
+        last = c;
+        for (uint32_t s = 0; s < spc && run < count; s++)
+            for (uint32_t i = 0; i < SECTOR_SIZE / 32 && run < count; i++) {
+                out[run].lba = cluster_lba(c) + s;
+                out[run].off = 32 * i;
+                run++;
+            }
     }
     return 0;
 }
 
-static int find_slot(uint32_t dir, struct pos *out) {
-    uint32_t last = dir;
-    int r = dir_walk(dir, slot_fn, out, &last);
-    if (r == 1)
+static void make_short(uint32_t dir, const char *name, char out[11]) {
+    memset(out, ' ', 11);
+    const char *dot = 0;
+    for (const char *p = name; *p; p++)
+        if (*p == '.')
+            dot = p;
+    if (dot == name)
+        dot = 0;
+    int n = 0;
+    for (const char *p = name; *p && p != dot && n < 6; p++) {
+        char c = name_char(*p);
+        if (c)
+            out[n++] = c;
+    }
+    if (n == 0)
+        out[n++] = '_';
+    int e = 0;
+    for (const char *p = dot ? dot + 1 : ""; *p && e < 3; p++) {
+        char c = name_char(*p);
+        if (c)
+            out[8 + e++] = c;
+    }
+    for (int tail = 1; tail < 1000; tail++) {
+        char digits[4];
+        int d = 0;
+        for (int v = tail; v; v /= 10)
+            digits[d++] = (char)('0' + v % 10);
+        int start = n + 1 + d > 8 ? 8 - 1 - d : n;
+        out[start] = '~';
+        for (int i = 0; i < d; i++)
+            out[start + 1 + i] = digits[d - 1 - i];
+        for (int i = start + 1 + d; i < 8; i++)
+            out[i] = ' ';
+        char probe[13];
+        struct raw tmp;
+        memcpy(tmp.name, out, 11);
+        tmp.ntres = 0;
+        from_short(&tmp, probe);
+        struct found f;
+        if (find_in(dir, probe, &f) != 0)
+            return;
+    }
+}
+
+static int create_entry(uint32_t dir, const char *name, struct raw *e, struct pos *at) {
+    struct pos slots[MAX_LFN];
+    if (!needs_long_name(name)) {
+        if (find_slots(dir, 1, slots))
+            return -1;
+        to_short(name, e->name);
+        e->ntres = has_case(name, 1) ? 0 : 0x18;
+        *at = slots[0];
         return 0;
-    if (r < 0)
+    }
+    int len = (int)strlen(name);
+    int parts = (len + 12) / 13;
+    if (parts + 1 > MAX_LFN || find_slots(dir, parts + 1, slots))
         return -1;
-    uint32_t c = alloc_cluster(last, 1);
-    if (!c)
-        return -1;
-    out->lba = cluster_lba(c);
-    out->off = 0;
+    make_short(dir, name, e->name);
+    e->ntres = 0;
+    uint8_t sum = short_sum(e->name);
+    for (int k = parts; k >= 1; k--) {
+        uint8_t lfn[32];
+        memset(lfn, 0, sizeof lfn);
+        lfn[0] = (uint8_t)(k | (k == parts ? 0x40 : 0));
+        lfn[11] = ATTR_LFN;
+        lfn[13] = sum;
+        for (int j = 0; j < 13; j++) {
+            int idx = (k - 1) * 13 + j;
+            uint16_t c = idx < len ? (uint8_t)name[idx] : idx == len ? 0 : 0xFFFF;
+            lfn[lfn_offsets[j]] = c & 0xFF;
+            lfn[lfn_offsets[j] + 1] = c >> 8;
+        }
+        if (write_entry(&slots[parts - k], (const struct raw *)lfn))
+            return -1;
+    }
+    *at = slots[parts];
     return 0;
 }
 
 struct list_ctx {
     fat_visit fn;
     void *ctx;
+    struct lfn_state lfn;
 };
 
 static int list_fn(struct raw *e, const struct pos *p, void *ctx) {
     (void)p;
     struct list_ctx *l = ctx;
-    if (e->name[0] == 0 || (uint8_t)e->name[0] == DELETED || e->name[0] == '.')
+    if (e->name[0] == 0 || (uint8_t)e->name[0] == DELETED) {
+        l->lfn.valid = 0;
         return 0;
-    if (e->attr == ATTR_LFN || (e->attr & ATTR_VOLUME))
+    }
+    if (e->attr == ATTR_LFN) {
+        lfn_add(&l->lfn, (const uint8_t *)e);
         return 0;
+    }
     struct fat_entry out;
-    from_short(e->name, out.name);
+    int has_long = lfn_take(&l->lfn, e, out.name);
+    if (e->name[0] == '.' || (e->attr & ATTR_VOLUME))
+        return 0;
+    if (!has_long)
+        from_short(e, out.name);
     out.dir = (e->attr & ATTR_DIR) != 0;
     out.size = out.dir ? 0 : e->size;
     out.date = e->mdate;
@@ -322,7 +523,7 @@ int fat_list(const char *path, fat_visit fn, void *ctx) {
         return -1;
     mutex_lock(&lock);
     uint32_t parent, dir = root;
-    char last[11];
+    char last[NAME_MAX_LEN + 1];
     int r = resolve(path, &parent, last);
     if (r == 0) {
         struct found f;
@@ -332,7 +533,10 @@ int fat_list(const char *path, fat_visit fn, void *ctx) {
             dir = dir_cluster(&f.entry);
     }
     if (r >= 0) {
-        struct list_ctx l = { fn, ctx };
+        struct list_ctx l;
+        memset(&l, 0, sizeof l);
+        l.fn = fn;
+        l.ctx = ctx;
         r = dir_walk(dir, list_fn, &l, 0) < 0 ? -1 : 0;
     }
     mutex_unlock(&lock);
@@ -340,7 +544,7 @@ int fat_list(const char *path, fat_visit fn, void *ctx) {
 }
 
 static int lookup(const char *path, uint32_t *parent, struct found *f) {
-    char last[11];
+    char last[NAME_MAX_LEN + 1];
     if (resolve(path, parent, last) != 0)
         return -1;
     return find_in(*parent, last, f);
@@ -404,7 +608,7 @@ int fat_write(const char *path, const void *data, uint64_t size) {
     mutex_lock(&lock);
     int r = -1;
     uint32_t parent;
-    char last[11];
+    char last[NAME_MAX_LEN + 1];
     struct found f;
     if (resolve(path, &parent, last) != 0)
         goto out;
@@ -417,12 +621,12 @@ int fat_write(const char *path, const void *data, uint64_t size) {
         at = f.pos;
         free_chain(first_cluster(&e));
     } else {
-        if (find_slot(parent, &at))
+        if (!fat_valid_name(last))
             goto out;
         memset(&e, 0, sizeof e);
-        memcpy(e.name, last, 11);
+        if (create_entry(parent, last, &e, &at))
+            goto out;
         e.attr = ATTR_ARCHIVE;
-        e.ntres = 0x18;
         stamp(&e, 1);
     }
     int err;
@@ -444,10 +648,14 @@ int fat_mkdir(const char *path) {
     mutex_lock(&lock);
     int r = -1;
     uint32_t parent;
-    char last[11];
+    char last[NAME_MAX_LEN + 1];
     struct found f;
     struct pos at;
-    if (resolve(path, &parent, last) != 0 || find_in(parent, last, &f) == 0 || find_slot(parent, &at))
+    if (resolve(path, &parent, last) != 0 || find_in(parent, last, &f) == 0 || !fat_valid_name(last))
+        goto out;
+    struct raw named;
+    memset(&named, 0, sizeof named);
+    if (create_entry(parent, last, &named, &at))
         goto out;
     uint32_t c = alloc_cluster(0, 1);
     if (!c)
@@ -472,7 +680,8 @@ int fat_mkdir(const char *path) {
     if (blk_write(cluster_lba(c), 1, sec))
         goto out;
 
-    memcpy(e.name, last, 11);
+    memcpy(e.name, named.name, 11);
+    e.ntres = named.ntres;
     e.hi = c >> 16;
     e.lo = c & 0xFFFF;
     r = write_entry(&at, &e);
@@ -579,7 +788,7 @@ int fat_stat(const char *path, struct fat_entry *out) {
     struct found f;
     int r = lookup(path, &parent, &f);
     if (r == 0) {
-        from_short(f.entry.name, out->name);
+        strcpy(out->name, f.long_name);
         out->dir = (f.entry.attr & ATTR_DIR) != 0;
         out->size = out->dir ? 0 : f.entry.size;
         out->date = f.entry.mdate;

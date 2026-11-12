@@ -3,7 +3,7 @@
 #include <stdint.h>
 
 struct fat_entry {
-    char name[13];
+    char name[64];
     int dir;
     uint32_t size;
     uint16_t date, time;
