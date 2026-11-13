@@ -885,7 +885,12 @@ static void ff_close(struct file *f) {
     kfree(ff);
 }
 
-static const struct file_ops fatfile_ops = { ff_read, ff_write, ff_close };
+static int64_t ff_size(struct file *f) {
+    struct fatfile *ff = f->priv;
+    return ff->size;
+}
+
+static const struct file_ops fatfile_ops = { ff_read, ff_write, ff_close, ff_size };
 
 static const char *base_name(const char *path) {
     const char *b = path;

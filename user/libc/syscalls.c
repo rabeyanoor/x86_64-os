@@ -24,6 +24,10 @@ int64_t read(int fd, void *buf, uint64_t n) { return sys(SYS_READ, fd, (uint64_t
 int64_t write(int fd, const void *buf, uint64_t n) { return sys(SYS_WRITE, fd, (uint64_t)buf, n); }
 int open(const char *path, int flags) { return sys(SYS_OPEN, (uint64_t)path, flags, 0); }
 int close(int fd) { return sys(SYS_CLOSE, fd, 0, 0); }
+int dup(int fd) { return sys(SYS_DUP, fd, 0, 0); }
+int dup2(int fd, int to) { return sys(SYS_DUP2, fd, to, 0); }
+int64_t lseek(int fd, int64_t offset, int whence) { return sys(SYS_LSEEK, fd, offset, whence); }
+int pipe(int fds[2]) { return sys(SYS_PIPE, (uint64_t)fds, 0, 0); }
 int exec(const char *path, char *const argv[]) { return sys(SYS_EXEC, (uint64_t)path, (uint64_t)argv, 0); }
 int execve(const char *path, char *const argv[]) { return sys(SYS_EXECVE, (uint64_t)path, (uint64_t)argv, 0); }
 int fork(void) { return sys(SYS_FORK, 0, 0, 0); }

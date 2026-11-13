@@ -26,6 +26,8 @@ const char *strerror(int err) {
     case EHOSTUNREACH: return "host unreachable";
     case EDEADLK: return "deadlock avoided";
     case EINTR: return "interrupted";
+    case ESPIPE: return "illegal seek";
+    case EPIPE: return "broken pipe";
     default: return "unknown error";
     }
 }
@@ -143,4 +145,41 @@ int64_t strtol(const char *s, char **end, int base) {
     if (end)
         *end = (char *)s;
     return neg ? -v : v;
+}
+
+void reader_init(struct reader *r, int fd) {
+    r->fd = fd;
+    r->pos = r->len = 0;
+}
+
+int64_t read_line(struct reader *r, char *line, uint64_t size) {
+    uint64_t n = 0;
+    for (;;) {
+        if (r->pos == r->len) {
+            int64_t got = read(r->fd, r->buf, sizeof r->buf);
+            if (got <= 0) {
+                if (n == 0)
+                    return got < 0 ? got : -1;
+                break;
+            }
+            r->pos = 0;
+            r->len = (int)got;
+        }
+        char c = r->buf[r->pos++];
+        if (c == '\n')
+            break;
+        if (n + 1 < size)
+            line[n++] = c;
+    }
+    line[n] = 0;
+    return n;
+}
+
+int open_input(const char *name, const char *prog) {
+    if (strcmp(name, "-") == 0)
+        return 0;
+    int fd = open(name, O_READ);
+    if (fd < 0)
+        printf("%s: %s: %s\n", prog, name, strerror(errno));
+    return fd;
 }

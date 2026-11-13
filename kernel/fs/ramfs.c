@@ -203,7 +203,12 @@ static void node_close(struct file *f) {
     kfree(rf);
 }
 
-static const struct file_ops node_ops = { node_read, node_write, node_close };
+static int64_t node_size(struct file *f) {
+    struct ramfile *rf = f->priv;
+    return rf->node->size;
+}
+
+static const struct file_ops node_ops = { node_read, node_write, node_close, node_size };
 
 static int r_open(struct vfs_mount *m, const char *path, int flags, uint32_t uid, struct file *f) {
     struct ramfs *fs = m->fs;

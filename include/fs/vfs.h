@@ -13,6 +13,7 @@ struct file_ops {
     int64_t (*read)(struct file *f, void *buf, uint64_t n);
     int64_t (*write)(struct file *f, const void *buf, uint64_t n);
     void (*close)(struct file *f);
+    int64_t (*size)(struct file *f);
 };
 
 struct file {
@@ -75,3 +76,5 @@ const struct file_ops *dev_console_ops(void);
 const struct file_ops *dev_null_ops(void);
 const struct file_ops *dev_zero_ops(void);
 const struct file_ops *dev_disk_ops(void);
+int64_t vfs_seek(struct file *f, int64_t offset, int whence);
+int pipe_create(struct file **read_end, struct file **write_end);

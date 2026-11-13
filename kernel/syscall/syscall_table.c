@@ -109,6 +109,71 @@ static int64_t sys_close(struct syscall_frame *f) {
     return 0;
 }
 
+static int free_fd(struct process *p) {
+    for (int fd = 0; fd < MAX_FDS; fd++)
+        if (!p->fds[fd])
+            return fd;
+    return -EMFILE;
+}
+
+static int64_t sys_dup(struct syscall_frame *f) {
+    struct file *file = get_fd(f->rdi);
+    if (!file)
+        return -EBADF;
+    int fd = free_fd(cur());
+    if (fd >= 0)
+        cur()->fds[fd] = vfs_dup(file);
+    return fd;
+}
+
+static int64_t sys_dup2(struct syscall_frame *f) {
+    struct file *file = get_fd(f->rdi);
+    int64_t to = f->rsi;
+    if (!file || to < 0 || to >= MAX_FDS)
+        return -EBADF;
+    struct process *p = cur();
+    if (p->fds[to] == file)
+        return to;
+    struct file *old = p->fds[to];
+    p->fds[to] = vfs_dup(file);
+    vfs_close(old);
+    return to;
+}
+
+static int64_t sys_lseek(struct syscall_frame *f) {
+    struct file *file = get_fd(f->rdi);
+    if (!file)
+        return -EBADF;
+    return vfs_seek(file, (int64_t)f->rsi, (int)f->rdx);
+}
+
+static int64_t sys_pipe(struct syscall_frame *f) {
+    if (!user_check(f->rdi, 2 * sizeof(int), 1))
+        return -EFAULT;
+    struct process *p = cur();
+    int rfd = free_fd(p), wfd = rfd + 1;
+    if (rfd < 0)
+        return rfd;
+    while (wfd < MAX_FDS && p->fds[wfd])
+        wfd++;
+    if (wfd >= MAX_FDS)
+        return -EMFILE;
+    struct file *r, *w;
+    int err = pipe_create(&r, &w);
+    if (err)
+        return err;
+    p->fds[rfd] = r;
+    p->fds[wfd] = w;
+    int fds[2] = { rfd, wfd };
+    if (copy_to_user(f->rdi, fds, sizeof fds)) {
+        vfs_close(r);
+        vfs_close(w);
+        p->fds[rfd] = p->fds[wfd] = 0;
+        return -EFAULT;
+    }
+    return 0;
+}
+
 static int64_t sys_exit(struct syscall_frame *f) {
     process_exit((int)f->rdi);
 }
@@ -551,6 +616,7 @@ static int64_t sys_accept(struct syscall_frame *f) {
 
 const syscall_fn syscall_table[SYS_COUNT] = {
     [SYS_LISTEN] = sys_listen, [SYS_ACCEPT] = sys_accept,
+    [SYS_DUP] = sys_dup, [SYS_DUP2] = sys_dup2, [SYS_LSEEK] = sys_lseek, [SYS_PIPE] = sys_pipe,
     [SYS_SETFG] = sys_setfg,
     [SYS_USBINFO] = sys_usbinfo,
     [SYS_MUTEX_CREATE] = sys_mutex_create, [SYS_MUTEX_LOCK] = sys_mutex_lock,

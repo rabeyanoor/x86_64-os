@@ -14,6 +14,10 @@ int64_t read(int fd, void *buf, uint64_t n);
 int64_t write(int fd, const void *buf, uint64_t n);
 int open(const char *path, int flags);
 int close(int fd);
+int dup(int fd);
+int dup2(int fd, int to);
+int64_t lseek(int fd, int64_t offset, int whence);
+int pipe(int fds[2]);
 __attribute__((noreturn)) void exit(int code);
 int exec(const char *path, char *const argv[]);
 int execve(const char *path, char *const argv[]);
@@ -98,6 +102,16 @@ int snprintf(char *buf, size_t size, const char *fmt, ...);
 int printf(const char *fmt, ...);
 int puts(const char *s);
 int64_t getline(char *buf, uint64_t size);
+
+struct reader {
+    int fd;
+    int pos, len;
+    char buf[512];
+};
+
+void reader_init(struct reader *r, int fd);
+int64_t read_line(struct reader *r, char *line, uint64_t size);
+int open_input(const char *name, const char *prog);
 
 void *malloc(size_t n);
 void free(void *p);

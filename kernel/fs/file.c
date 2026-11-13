@@ -44,6 +44,24 @@ int64_t vfs_write(struct file *f, const void *buf, uint64_t n) {
     return f->ops->write(f, buf, n);
 }
 
+int64_t vfs_seek(struct file *f, int64_t offset, int whence) {
+    if (!f->ops->size)
+        return -ESPIPE;
+    int64_t base;
+    if (whence == SEEK_SET)
+        base = 0;
+    else if (whence == SEEK_CUR)
+        base = f->pos;
+    else if (whence == SEEK_END)
+        base = f->ops->size(f);
+    else
+        return -EINVAL;
+    if (base + offset < 0)
+        return -EINVAL;
+    f->pos = base + offset;
+    return f->pos;
+}
+
 static int64_t console_read(struct file *f, void *buf, uint64_t n) {
     (void)f;
     return tty_read(buf, n);
@@ -73,6 +91,11 @@ static int64_t zero_read(struct file *f, void *buf, uint64_t n) {
     return n;
 }
 
+static int64_t disk_size(struct file *f) {
+    (void)f;
+    return blk_sectors() * SECTOR_SIZE;
+}
+
 static int64_t disk_read(struct file *f, void *buf, uint64_t n) {
     uint64_t total = blk_sectors() * SECTOR_SIZE;
     if (f->pos >= total)
@@ -93,10 +116,10 @@ static int64_t disk_read(struct file *f, void *buf, uint64_t n) {
     return done;
 }
 
-static const struct file_ops console_ops = { console_read, console_write, 0 };
-static const struct file_ops null_ops = { null_read, null_write, 0 };
-static const struct file_ops zero_ops = { zero_read, null_write, 0 };
-static const struct file_ops disk_ops = { disk_read, 0, 0 };
+static const struct file_ops console_ops = { console_read, console_write, 0, 0 };
+static const struct file_ops null_ops = { null_read, null_write, 0, 0 };
+static const struct file_ops zero_ops = { zero_read, null_write, 0, 0 };
+static const struct file_ops disk_ops = { disk_read, 0, 0, disk_size };
 
 const struct file_ops *dev_console_ops(void) { return &console_ops; }
 const struct file_ops *dev_null_ops(void) { return &null_ops; }
