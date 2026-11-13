@@ -67,6 +67,7 @@ struct thread *thread_current(void);
 void schedule(void);
 void yield(void);
 void sleep(uint64_t ms);
+void sched_wake_idle(void);
 void thread_block(void);
 void thread_unblock(struct thread *t);
 void thread_wake(struct thread *t);

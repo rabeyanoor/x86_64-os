@@ -88,6 +88,7 @@ void virtio_irq_handle(struct virtio_irq *v) {
     v->count++;
     v->seen = 1;
     sem_post(&v->event);
+    sched_wake_idle();
 }
 
 int virtio_irq_active(struct virtio_irq *v) {

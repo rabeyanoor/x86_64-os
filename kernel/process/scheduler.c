@@ -219,6 +219,11 @@ void sched_tick(struct regs *r) {
         schedule();
 }
 
+void sched_wake_idle(void) {
+    if (started && current == idle_thread && pick(pit_ticks()))
+        schedule();
+}
+
 void yield(void) {
     uint64_t flags = irq_save();
     schedule();
