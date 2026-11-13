@@ -54,7 +54,18 @@ struct qh {
     uint32_t pad[2];
 } __attribute__((packed, aligned(16)));
 
+struct hid_field {
+    int offset, size;
+    int32_t max;
+};
+
+struct hid_layout {
+    int report_id;
+    struct hid_field buttons, x, y;
+};
+
 struct hid_state {
+    struct hid_layout layout;
     struct qh *qh;
     struct td *td;
     uint8_t *buf;
@@ -187,12 +198,89 @@ static void port_reset(int port) {
     }
 }
 
+static int parse_report(const uint8_t *r, int len, struct hid_layout *out) {
+    uint32_t page = 0, size = 0, count = 0, usage_min = 0, usage_max = 0;
+    int32_t logical_max = 0;
+    uint32_t usages[16];
+    int nusages = 0, bit = 0, absolute = 0;
+    memset(out, 0, sizeof *out);
+    for (int i = 0; i < len;) {
+        uint8_t prefix = r[i];
+        if (prefix == 0xFE) {
+            i += 3 + (i + 1 < len ? r[i + 1] : 0);
+            continue;
+        }
+        int n = (prefix & 3) == 3 ? 4 : prefix & 3;
+        if (i + 1 + n > len)
+            break;
+        uint32_t value = 0;
+        for (int k = 0; k < n; k++)
+            value |= (uint32_t)r[i + 1 + k] << (8 * k);
+        int32_t svalue = n == 1 ? (int8_t)value : n == 2 ? (int16_t)value : (int32_t)value;
+        int type = (prefix >> 2) & 3, tag = prefix >> 4;
+        i += 1 + n;
+        if (type == 1) {
+            if (tag == 0) page = value;
+            else if (tag == 2) logical_max = svalue;
+            else if (tag == 7) size = value;
+            else if (tag == 8) {
+                if (out->report_id && out->report_id != (int)value)
+                    break;
+                out->report_id = (int)value;
+                if (bit == 0)
+                    bit = 8;
+            } else if (tag == 9) count = value;
+        } else if (type == 2) {
+            if (tag == 0 && nusages < 16) usages[nusages++] = value & 0xFFFF;
+            else if (tag == 1) usage_min = value;
+            else if (tag == 2) usage_max = value;
+        } else if (type == 0) {
+            if (tag == 8 && !(value & 1)) {
+                for (uint32_t f = 0; f < count; f++) {
+                    uint32_t usage = f < (uint32_t)nusages ? usages[f] : nusages ? usages[nusages - 1] : usage_min + f;
+                    int at = bit + (int)(f * size);
+                    if (page == 9 && !out->buttons.size) {
+                        out->buttons = (struct hid_field){ at, (int)(count * size), 0 };
+                    } else if (page == 1 && (usage == 0x30 || usage == 0x31)) {
+                        struct hid_field *fld = usage == 0x30 ? &out->x : &out->y;
+                        *fld = (struct hid_field){ at, (int)size, logical_max };
+                        absolute = !(value & 4);
+                    }
+                }
+            }
+            if (tag == 8)
+                bit += (int)(size * count);
+            nusages = 0;
+            usage_min = usage_max = 0;
+        }
+    }
+    return absolute && out->x.size && out->y.size && out->x.max > 0 && out->y.max > 0 ? 0 : -1;
+}
+
+static uint32_t bits(const uint8_t *buf, int offset, int size) {
+    uint32_t v = 0;
+    for (int i = 0; i < size && i < 32; i++)
+        if (buf[(offset + i) / 8] & (1 << ((offset + i) % 8)))
+            v |= 1u << i;
+    return v;
+}
+
 static void setup_hid(struct usb_device *d) {
     if (hid_count >= 8 || !d->int_ep)
         return;
-    control(d->addr, d->low_speed, d->max_packet, 0x21, 0x0B, 0, 0, 0, 0);
-    control(d->addr, d->low_speed, d->max_packet, 0x21, 0x0A, 0, 0, 0, 0);
     struct hid_state *h = &hids[hid_count];
+    if (d->hid == USB_HID_TABLET) {
+        uint8_t report[256];
+        int n = control(d->addr, d->low_speed, d->max_packet, 0x81, 6, 0x2200, d->iface, report, sizeof report);
+        if (n <= 0 || parse_report(report, n, &h->layout)) {
+            d->hid = USB_HID_NONE;
+            return;
+        }
+        control(d->addr, d->low_speed, d->max_packet, 0x21, 0x0A, 0, d->iface, 0, 0);
+    } else {
+        control(d->addr, d->low_speed, d->max_packet, 0x21, 0x0B, 0, d->iface, 0, 0);
+        control(d->addr, d->low_speed, d->max_packet, 0x21, 0x0A, 0, d->iface, 0, 0);
+    }
     h->dev = d;
     h->qh = (struct qh *)(dma + HID_AREA + hid_count * 128);
     h->td = (struct td *)(dma + HID_AREA + hid_count * 128 + 32);
@@ -252,8 +340,11 @@ static int enumerate(int port) {
             d->cls = desc[off + 5];
             d->subclass = desc[off + 6];
             d->protocol = desc[off + 7];
+            d->iface = desc[off + 2];
             if (d->cls == 3 && d->subclass == 1)
                 d->hid = d->protocol == 1 ? USB_HID_KEYBOARD : d->protocol == 2 ? USB_HID_MOUSE : USB_HID_NONE;
+            else if (d->cls == 3)
+                d->hid = USB_HID_TABLET;
         } else if (desc[off + 1] == 5 && desc[off] >= 7 && (desc[off + 2] & 0x80) && (desc[off + 3] & 3) == 3 && !d->int_ep) {
             d->int_ep = desc[off + 2];
             d->int_maxp = desc[off + 4] | desc[off + 5] << 8;
@@ -320,6 +411,22 @@ static void mouse_report(const uint8_t *r) {
     input_push(&ev);
 }
 
+static void tablet_report(struct hid_state *h, const uint8_t *r, int len) {
+    struct hid_layout *l = &h->layout;
+    if (l->report_id && r[0] != l->report_id)
+        return;
+    if ((l->x.offset + l->x.size + 7) / 8 > len || (l->y.offset + l->y.size + 7) / 8 > len)
+        return;
+    uint32_t x = bits(r, l->x.offset, l->x.size), y = bits(r, l->y.offset, l->y.size);
+    if (x > (uint32_t)l->x.max) x = (uint32_t)l->x.max;
+    if (y > (uint32_t)l->y.max) y = (uint32_t)l->y.max;
+    struct input_event ev = { .type = INPUT_MOUSE, .absolute = 1,
+                              .buttons = (uint8_t)(l->buttons.size ? bits(r, l->buttons.offset, l->buttons.size > 3 ? 3 : l->buttons.size) : 0),
+                              .x = (uint16_t)(x * 65535u / (uint32_t)l->x.max),
+                              .y = (uint16_t)(y * 65535u / (uint32_t)l->y.max) };
+    input_push(&ev);
+}
+
 static void usbd(void *arg) {
     (void)arg;
     for (;;) {
@@ -333,6 +440,8 @@ static void usbd(void *arg) {
                     keyboard_report(h, h->buf);
                 else if (h->dev->hid == USB_HID_MOUSE)
                     mouse_report(h->buf);
+                else if (h->dev->hid == USB_HID_TABLET)
+                    tablet_report(h, h->buf, (int)((st + 1) & 0x7FF));
                 h->toggle ^= 1;
             }
             int len = h->dev->int_maxp > 8 ? 8 : h->dev->int_maxp;

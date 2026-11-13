@@ -4,7 +4,7 @@
 
 #define USB_MAX_DEVICES 8
 
-enum { USB_HID_NONE, USB_HID_KEYBOARD, USB_HID_MOUSE };
+enum { USB_HID_NONE, USB_HID_KEYBOARD, USB_HID_MOUSE, USB_HID_TABLET };
 
 struct usb_device {
     int used;
@@ -15,6 +15,7 @@ struct usb_device {
     char product_name[32];
     char manufacturer[32];
     int hid;
+    uint8_t iface;
     uint8_t int_ep;
     int int_maxp;
 };

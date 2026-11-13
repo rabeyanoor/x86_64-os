@@ -5,6 +5,8 @@ static const char *class_name(int cls, int sub, int proto) {
         return "HID keyboard";
     if (cls == 3 && sub == 1 && proto == 2)
         return "HID mouse";
+    if (cls == 3 && sub == 0 && proto == 0)
+        return "HID pointer (tablet)";
     if (cls == 3)
         return "HID device";
     if (cls == 8)
