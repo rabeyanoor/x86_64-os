@@ -208,7 +208,7 @@ static int64_t node_size(struct file *f) {
     return rf->node->size;
 }
 
-static const struct file_ops node_ops = { node_read, node_write, node_close, node_size };
+static const struct file_ops node_ops = { node_read, node_write, node_close, node_size, 0 };
 
 static int r_open(struct vfs_mount *m, const char *path, int flags, uint32_t uid, struct file *f) {
     struct ramfs *fs = m->fs;

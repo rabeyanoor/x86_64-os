@@ -412,7 +412,6 @@ void process_exit(int code) {
         vfs_close(p->fds[i]);
         p->fds[i] = 0;
     }
-    socket_close_owner(p->pid);
     wm_destroy_owner(p->pid);
     sched_account_exit(thread_current());
     cli();

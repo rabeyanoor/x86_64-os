@@ -82,8 +82,25 @@ static void write_close(struct file *f) {
     pipe_release(p, &p->writers);
 }
 
-static const struct file_ops read_ops = { pipe_read, 0, read_close, 0 };
-static const struct file_ops write_ops = { 0, pipe_write, write_close, 0 };
+static int read_poll(struct file *f) {
+    struct pipe *p = f->priv;
+    int r = 0;
+    if (p->head != p->tail)
+        r |= POLLIN;
+    if (p->writers == 0)
+        r |= POLLIN | POLLHUP;
+    return r;
+}
+
+static int write_poll(struct file *f) {
+    struct pipe *p = f->priv;
+    if (p->readers == 0)
+        return POLLERR;
+    return p->head - p->tail < PIPE_SIZE ? POLLOUT : 0;
+}
+
+static const struct file_ops read_ops = { pipe_read, 0, read_close, 0, read_poll };
+static const struct file_ops write_ops = { 0, pipe_write, write_close, 0, write_poll };
 
 int pipe_create(struct file **read_end, struct file **write_end) {
     struct pipe *p = kzalloc(sizeof *p);

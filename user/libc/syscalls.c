@@ -92,6 +92,7 @@ int socket(int type) { return sys(SYS_SOCKET, type, 0, 0); }
 int connect(int s, uint32_t ip, int port) { return sys(SYS_CONNECT, s, ip, port); }
 int64_t send(int s, const void *buf, uint64_t len) { return sys(SYS_SEND, s, (uint64_t)buf, len); }
 int sockclose(int s) { return sys(SYS_SOCKCLOSE, s, 0, 0); }
+int poll(struct pollfd *fds, int n, int timeout_ms) { return sys(SYS_POLL, (uint64_t)fds, n, (uint64_t)(int64_t)timeout_ms); }
 int arptable(int index, struct arp_info *out) { return sys(SYS_ARPTABLE, index, (uint64_t)out, 0); }
 
 int64_t recv(int s, void *buf, uint64_t len, int timeout_ms) {

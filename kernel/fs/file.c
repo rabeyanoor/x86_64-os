@@ -62,9 +62,20 @@ int64_t vfs_seek(struct file *f, int64_t offset, int whence) {
     return f->pos;
 }
 
+int vfs_poll(struct file *f) {
+    if (f->ops->poll)
+        return f->ops->poll(f);
+    return (f->readable ? POLLIN : 0) | (f->writable ? POLLOUT : 0);
+}
+
 static int64_t console_read(struct file *f, void *buf, uint64_t n) {
     (void)f;
     return tty_read(buf, n);
+}
+
+static int console_poll(struct file *f) {
+    (void)f;
+    return POLLOUT | (tty_readable() ? POLLIN : 0);
 }
 
 static int64_t console_write(struct file *f, const void *buf, uint64_t n) {
@@ -116,10 +127,10 @@ static int64_t disk_read(struct file *f, void *buf, uint64_t n) {
     return done;
 }
 
-static const struct file_ops console_ops = { console_read, console_write, 0, 0 };
-static const struct file_ops null_ops = { null_read, null_write, 0, 0 };
-static const struct file_ops zero_ops = { zero_read, null_write, 0, 0 };
-static const struct file_ops disk_ops = { disk_read, 0, 0, disk_size };
+static const struct file_ops console_ops = { console_read, console_write, 0, 0, console_poll };
+static const struct file_ops null_ops = { null_read, null_write, 0, 0, 0 };
+static const struct file_ops zero_ops = { zero_read, null_write, 0, 0, 0 };
+static const struct file_ops disk_ops = { disk_read, 0, 0, disk_size, 0 };
 
 const struct file_ops *dev_console_ops(void) { return &console_ops; }
 const struct file_ops *dev_null_ops(void) { return &null_ops; }

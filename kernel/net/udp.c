@@ -1,5 +1,6 @@
 #include <net/net.h>
 #include <process/scheduler.h>
+#include <sync/sync.h>
 #include <drivers/timer.h>
 #include <arch/io.h>
 #include <lib/string.h>
@@ -122,8 +123,16 @@ int udp_recv(int sock, void *buf, uint64_t max, int timeout_ms, uint32_t *from, 
             return (int)n;
         }
         irq_restore(flags);
-        if (uptime_ms() - start >= (uint64_t)timeout_ms)
+        if (timeout_ms >= 0 && uptime_ms() - start >= (uint64_t)timeout_ms)
             return -ETIMEDOUT;
+        if (thread_killed(thread_current()))
+            return -EINTR;
         sleep(1);
     }
+}
+
+int udp_poll(int sock) {
+    if (sock < 0 || sock >= UDP_SOCKETS || !sockets[sock].used)
+        return POLLERR;
+    return POLLOUT | (sockets[sock].count ? POLLIN : 0);
 }

@@ -515,29 +515,97 @@ static int64_t sys_resolve(struct syscall_frame *f) {
     return copy_to_user(f->rsi, &ip, sizeof ip);
 }
 
+static int install(struct file *file) {
+    int fd = free_fd(cur());
+    if (fd < 0)
+        vfs_close(file);
+    else
+        cur()->fds[fd] = file;
+    return fd;
+}
+
+static struct file *get_socket(int64_t fd, int *err) {
+    struct file *file = get_fd(fd);
+    *err = !file ? -EBADF : !socket_check(file) ? -ENOTSOCK : 0;
+    return *err ? 0 : file;
+}
+
 static int64_t sys_socket(struct syscall_frame *f) {
-    return socket_create((int)f->rdi, cur()->pid);
+    struct file *file;
+    int r = socket_open((int)f->rdi, &file);
+    return r ? r : install(file);
 }
 
 static int64_t sys_connect(struct syscall_frame *f) {
-    return socket_connect_as((int)f->rdi, cur()->pid, (uint32_t)f->rsi, (uint16_t)f->rdx);
+    int err;
+    struct file *s = get_socket(f->rdi, &err);
+    return s ? socket_connect(s, (uint32_t)f->rsi, (uint16_t)f->rdx) : err;
 }
 
 static int64_t sys_send(struct syscall_frame *f) {
+    int err;
+    struct file *s = get_socket(f->rdi, &err);
+    if (!s)
+        return err;
     if (!user_check(f->rsi, f->rdx, 0))
         return -EFAULT;
-    return socket_send_as((int)f->rdi, cur()->pid, (const void *)f->rsi, f->rdx);
+    int64_t r = socket_send(s, (const void *)f->rsi, f->rdx);
+    if (r == -EPIPE)
+        signal_send(cur(), SIGPIPE);
+    return r;
 }
 
 static int64_t sys_recv(struct syscall_frame *f) {
+    int err;
+    struct file *s = get_socket(f->rdi, &err);
+    if (!s)
+        return err;
     if (!user_check(f->rsi, f->rdx, 1))
         return -EFAULT;
-    int timeout = f->r10 > 60000 ? 60000 : (int)f->r10;
-    return socket_recv_as((int)f->rdi, cur()->pid, (void *)f->rsi, f->rdx, timeout);
+    int timeout = (int64_t)f->r10 < 0 ? -1 : f->r10 > 600000 ? 600000 : (int)f->r10;
+    return socket_recv(s, (void *)f->rsi, f->rdx, timeout);
 }
 
 static int64_t sys_sockclose(struct syscall_frame *f) {
-    return socket_close_as((int)f->rdi, cur()->pid);
+    int err;
+    if (!get_socket(f->rdi, &err))
+        return err;
+    vfs_close(cur()->fds[f->rdi]);
+    cur()->fds[f->rdi] = 0;
+    return 0;
+}
+
+static int64_t sys_poll(struct syscall_frame *f) {
+    uint64_t n = f->rsi;
+    if (n > MAX_FDS)
+        return -EINVAL;
+    struct pollfd fds[MAX_FDS];
+    if (n && copy_from_user(fds, f->rdi, n * sizeof fds[0]))
+        return -EFAULT;
+    int64_t timeout = (int64_t)f->rdx;
+    uint64_t start = uptime_ms();
+    for (;;) {
+        int ready = 0;
+        for (uint64_t i = 0; i < n; i++) {
+            struct file *file = get_fd(fds[i].fd);
+            if (fds[i].fd < 0) {
+                fds[i].revents = 0;
+                continue;
+            }
+            int m = file ? vfs_poll(file) : POLLNVAL;
+            fds[i].revents = (short)(m & (fds[i].events | POLLERR | POLLHUP | POLLNVAL));
+            if (fds[i].revents)
+                ready++;
+        }
+        if (ready || timeout == 0 || (timeout > 0 && uptime_ms() - start >= (uint64_t)timeout)) {
+            if (n && copy_to_user(f->rdi, fds, n * sizeof fds[0]))
+                return -EFAULT;
+            return ready;
+        }
+        if (thread_killed(thread_current()))
+            return -EINTR;
+        sleep(2);
+    }
 }
 
 static int64_t sys_arptable(struct syscall_frame *f) {
@@ -636,24 +704,35 @@ static int64_t sys_setfg(struct syscall_frame *f) {
 }
 
 static int64_t sys_listen(struct syscall_frame *f) {
-    return socket_listen_as((int)f->rdi, cur()->pid, (uint16_t)f->rsi);
+    int err;
+    struct file *s = get_socket(f->rdi, &err);
+    return s ? socket_listen(s, (uint16_t)f->rsi) : err;
 }
 
 static int64_t sys_accept(struct syscall_frame *f) {
+    int err;
+    struct file *s = get_socket(f->rdi, &err);
+    if (!s)
+        return err;
     uint32_t ip = 0;
     if (f->rdx && !user_check(f->rdx, sizeof ip, 1))
         return -EFAULT;
-    int timeout = f->rsi > 600000 ? 600000 : (int)f->rsi;
-    int r = socket_accept_as((int)f->rdi, cur()->pid, timeout, &ip);
-    if (r >= 0 && f->rdx)
+    int timeout = (int64_t)f->rsi < 0 ? -1 : f->rsi > 600000 ? 600000 : (int)f->rsi;
+    if (free_fd(cur()) < 0)
+        return -EMFILE;
+    struct file *conn;
+    int r = socket_accept(s, timeout, &ip, &conn);
+    if (r)
+        return r;
+    if (f->rdx)
         *(uint32_t *)f->rdx = ip;
-    return r;
+    return install(conn);
 }
 
 const syscall_fn syscall_table[SYS_COUNT] = {
     [SYS_LISTEN] = sys_listen, [SYS_ACCEPT] = sys_accept,
     [SYS_DUP] = sys_dup, [SYS_DUP2] = sys_dup2, [SYS_LSEEK] = sys_lseek, [SYS_PIPE] = sys_pipe,
-    [SYS_SIGACTION] = sys_sigaction, [SYS_SIGPROCMASK] = sys_sigprocmask, [SYS_SIGRETURN] = sys_sigreturn,
+    [SYS_SIGACTION] = sys_sigaction, [SYS_SIGPROCMASK] = sys_sigprocmask, [SYS_SIGRETURN] = sys_sigreturn, [SYS_POLL] = sys_poll,
     [SYS_MMAP] = sys_mmap, [SYS_MUNMAP] = sys_munmap, [SYS_MPROTECT] = sys_mprotect,
     [SYS_SETFG] = sys_setfg,
     [SYS_USBINFO] = sys_usbinfo,

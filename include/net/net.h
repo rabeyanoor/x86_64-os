@@ -69,11 +69,15 @@ int tcp_listen(uint16_t port);
 int tcp_accept(int listener, int timeout_ms, uint32_t *ip, uint16_t *port);
 void tcp_unlisten(int listener);
 
-int socket_create(int type, int owner);
-int socket_connect_as(int s, int owner, uint32_t ip, uint16_t port);
-int64_t socket_send_as(int s, int owner, const void *buf, uint64_t len);
-int64_t socket_recv_as(int s, int owner, void *buf, uint64_t len, int timeout_ms);
-int socket_close_as(int s, int owner);
-int socket_listen_as(int s, int owner, uint16_t port);
-int socket_accept_as(int s, int owner, int timeout_ms, uint32_t *ip);
-void socket_close_owner(int owner);
+int tcp_poll(int conn);
+int tcp_listener_poll(int listener);
+int udp_poll(int sock);
+
+struct file;
+int socket_open(int type, struct file **out);
+int socket_check(struct file *f);
+int socket_connect(struct file *f, uint32_t ip, uint16_t port);
+int64_t socket_send(struct file *f, const void *buf, uint64_t len);
+int64_t socket_recv(struct file *f, void *buf, uint64_t len, int timeout_ms);
+int socket_listen(struct file *f, uint16_t port);
+int socket_accept(struct file *f, int timeout_ms, uint32_t *ip, struct file **out);

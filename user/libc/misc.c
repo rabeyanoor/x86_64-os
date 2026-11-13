@@ -29,6 +29,8 @@ const char *strerror(int err) {
     case ESPIPE: return "illegal seek";
     case EPIPE: return "broken pipe";
     case ENODEV: return "no such device";
+    case ENOTSOCK: return "not a socket";
+    case ENOTCONN: return "not connected";
     default: return "unknown error";
     }
 }

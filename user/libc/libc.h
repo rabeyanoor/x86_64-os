@@ -73,6 +73,7 @@ int connect(int s, uint32_t ip, int port);
 int64_t send(int s, const void *buf, uint64_t len);
 int64_t recv(int s, void *buf, uint64_t len, int timeout_ms);
 int sockclose(int s);
+int poll(struct pollfd *fds, int n, int timeout_ms);
 int arptable(int index, struct arp_info *out);
 void format_ip(uint32_t ip, char *out);
 int mutex_create(void);

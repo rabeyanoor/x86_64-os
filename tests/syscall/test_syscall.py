@@ -40,6 +40,15 @@ def run():
                      "writing to a closed pipe ends the writer with SIGPIPE", "SIGKILL cannot be caught",
                      "kill with signal 0 checks that a process exists"]:
             check("signal: " + name, re.search(r"PASS  " + re.escape(name), out), out)
+        out = m.output("polltest", 60)
+        for name in ["an empty pipe is writable but not readable", "a pipe with data is readable",
+                     "poll waits for its timeout when nothing happens", "poll wakes up when data arrives",
+                     "a pipe whose writer closed reports POLLHUP", "a closed descriptor reports POLLNVAL",
+                     "a signal interrupts poll with EINTR", "socket() returns a file descriptor",
+                     "writing to an unconnected socket gives ENOTCONN",
+                     "a listening socket with no client is not readable",
+                     "a socket descriptor can be duplicated and closed", "socket calls on a pipe give ENOTSOCK"]:
+            check("poll: " + name, re.search(r"PASS  " + re.escape(name), out), out)
         m.output("echo hello world > /tmp/sh.txt")
         m.output("echo second line >> /tmp/sh.txt")
         out = m.output("cat /tmp/sh.txt")

@@ -146,3 +146,7 @@ int64_t tty_write(const char *buf, uint64_t n) {
     irq_restore(flags);
     return n;
 }
+
+int tty_readable(void) {
+    return lines.count > 0;
+}

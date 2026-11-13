@@ -15,7 +15,7 @@ enum {
     SYS_MUTEX_CREATE, SYS_MUTEX_LOCK, SYS_MUTEX_UNLOCK, SYS_MUTEX_DESTROY,
     SYS_THREAD_CREATE, SYS_THREAD_EXIT, SYS_THREAD_JOIN, SYS_GETTID, SYS_USBINFO, SYS_SETFG, SYS_LISTEN, SYS_ACCEPT,
     SYS_DUP, SYS_DUP2, SYS_LSEEK, SYS_PIPE, SYS_MMAP, SYS_MUNMAP, SYS_MPROTECT,
-    SYS_SIGACTION, SYS_SIGPROCMASK, SYS_SIGRETURN,
+    SYS_SIGACTION, SYS_SIGPROCMASK, SYS_SIGRETURN, SYS_POLL,
     SYS_COUNT
 };
 
@@ -46,6 +46,8 @@ enum {
 #define ESPIPE      29
 #define EPIPE       32
 #define ENODEV      19
+#define ENOTSOCK    88
+#define ENOTCONN   107
 
 #define O_READ   0
 #define O_CREATE 1
@@ -86,6 +88,18 @@ enum {
 #define SIG_BLOCK   0
 #define SIG_UNBLOCK 1
 #define SIG_SETMASK 2
+
+#define POLLIN   0x01
+#define POLLOUT  0x04
+#define POLLERR  0x08
+#define POLLHUP  0x10
+#define POLLNVAL 0x20
+
+struct pollfd {
+    int fd;
+    short events;
+    short revents;
+};
 
 #define SEEK_SET 0
 #define SEEK_CUR 1

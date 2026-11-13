@@ -890,7 +890,7 @@ static int64_t ff_size(struct file *f) {
     return ff->size;
 }
 
-static const struct file_ops fatfile_ops = { ff_read, ff_write, ff_close, ff_size };
+static const struct file_ops fatfile_ops = { ff_read, ff_write, ff_close, ff_size, 0 };
 
 static const char *base_name(const char *path) {
     const char *b = path;

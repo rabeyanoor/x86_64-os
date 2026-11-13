@@ -1,5 +1,6 @@
 #include <net/net.h>
 #include <process/scheduler.h>
+#include <sync/sync.h>
 #include <drivers/timer.h>
 #include <arch/io.h>
 #include <lib/string.h>
@@ -310,8 +311,10 @@ int64_t tcp_recv(int conn, void *buf, uint64_t max, int timeout_ms) {
         irq_restore(irq);
         if (closed)
             return 0;
-        if (uptime_ms() - start >= (uint64_t)timeout_ms)
+        if (timeout_ms >= 0 && uptime_ms() - start >= (uint64_t)timeout_ms)
             return -ETIMEDOUT;
+        if (thread_killed(thread_current()))
+            return -EINTR;
         sleep(1);
     }
 }
@@ -368,8 +371,10 @@ int tcp_accept(int listener, int timeout_ms, uint32_t *ip, uint16_t *port) {
             return conn;
         }
         irq_restore(irq);
-        if (uptime_ms() - start >= (uint64_t)timeout_ms)
+        if (timeout_ms >= 0 && uptime_ms() - start >= (uint64_t)timeout_ms)
             return -ETIMEDOUT;
+        if (thread_killed(thread_current()))
+            return -EINTR;
         sleep(2);
     }
 }
@@ -384,4 +389,22 @@ void tcp_unlisten(int listener) {
         l->count--;
     }
     l->used = 0;
+}
+
+int tcp_poll(int conn) {
+    struct tcb *t = get(conn);
+    if (!t)
+        return POLLERR;
+    int r = POLLOUT;
+    if (t->rx_len)
+        r |= POLLIN;
+    if (t->peer_closed || t->reset)
+        r |= POLLIN | POLLHUP;
+    return r;
+}
+
+int tcp_listener_poll(int listener) {
+    if (listener < 0 || listener >= LISTENERS || !listeners[listener].used)
+        return POLLERR;
+    return listeners[listener].count ? POLLIN : 0;
 }
