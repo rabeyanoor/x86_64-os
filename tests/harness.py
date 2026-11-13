@@ -1,6 +1,7 @@
 import os
 import re
 import shutil
+import json
 import socket
 import subprocess
 import tempfile
@@ -36,7 +37,7 @@ def make_disk(path):
 
 
 class Machine:
-    def __init__(self, disk=None, network=False, hostfwd=None):
+    def __init__(self, disk=None, network=False, hostfwd=None, qmp=False):
         self.dir = tempfile.mkdtemp(prefix="minios-test-")
         self.serial = os.path.join(self.dir, "serial.log")
         self.sock_path = os.path.join(self.dir, "monitor.sock")
@@ -44,6 +45,10 @@ class Machine:
                 "-cdrom", ISO, "-boot", "d", "-no-reboot",
                 "-serial", "file:" + self.serial,
                 "-monitor", "unix:" + self.sock_path + ",server,nowait"]
+        self.qmp_path = os.path.join(self.dir, "qmp.sock") if qmp else None
+        self.qmp_file = None
+        if qmp:
+            args += ["-qmp", "unix:" + self.qmp_path + ",server,nowait"]
         if disk:
             args += ["-drive", "file=%s,if=none,format=raw,id=disk0" % disk,
                      "-device", "virtio-blk-pci,drive=disk0"]
@@ -126,6 +131,35 @@ class Machine:
         except BlockingIOError:
             pass
 
+    def qmp(self, command, arguments=None):
+        if self.qmp_file is None:
+            s = socket.socket(socket.AF_UNIX)
+            for _ in range(100):
+                try:
+                    s.connect(self.qmp_path)
+                    break
+                except OSError:
+                    time.sleep(0.1)
+            self.qmp_sock = s
+            self.qmp_file = s.makefile("rw")
+            self.qmp_file.readline()
+            self.qmp("qmp_capabilities")
+        msg = {"execute": command}
+        if arguments:
+            msg["arguments"] = arguments
+        self.qmp_file.write(json.dumps(msg) + "\n")
+        self.qmp_file.flush()
+        while True:
+            reply = json.loads(self.qmp_file.readline())
+            if "return" in reply or "error" in reply:
+                return reply
+
+    def point_at(self, x, y, width=1280, height=800):
+        events = [{"type": "abs", "data": {"axis": "x", "value": x * 32767 // (width - 1)}},
+                  {"type": "abs", "data": {"axis": "y", "value": y * 32767 // (height - 1)}}]
+        self.qmp("input-send-event", {"events": events})
+        time.sleep(0.3)
+
     def key(self, name, wait=0.05):
         self.monitor("sendkey " + name, wait)
 
@@ -189,6 +223,8 @@ class Machine:
                     f.write("\n".join(lines) + "\n")
         if self.mon:
             self.mon.close()
+        if self.qmp_file:
+            self.qmp_sock.close()
         self.proc.kill()
         self.proc.wait()
         shutil.rmtree(self.dir, ignore_errors=True)
