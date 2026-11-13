@@ -109,7 +109,13 @@ int mutex_lock(int m) { return sys(SYS_MUTEX_LOCK, m, 0, 0); }
 int mutex_unlock(int m) { return sys(SYS_MUTEX_UNLOCK, m, 0, 0); }
 int mutex_destroy(int m) { return sys(SYS_MUTEX_DESTROY, m, 0, 0); }
 int usbinfo(int index, struct usb_info *out) { return sys(SYS_USBINFO, index, (uint64_t)out, 0); }
-int setfg(int pid) { return sys(SYS_SETFG, pid, 0, 0); }
+int setpgid(int pid, int pgid) { return sys(SYS_SETPGID, pid, pgid, 0); }
+int getpgid(int pid) { return sys(SYS_GETPGID, pid, 0, 0); }
+int getpgrp(void) { return getpgid(0); }
+int setsid(void) { return sys(SYS_SETSID, 0, 0, 0); }
+int getsid(int pid) { return sys(SYS_GETSID, pid, 0, 0); }
+int tcsetpgrp(int fd, int pgid) { return sys(SYS_TCSETPGRP, fd, pgid, 0); }
+int tcgetpgrp(int fd) { return sys(SYS_TCGETPGRP, fd, 0, 0); }
 int listen(int s, int port) { return sys(SYS_LISTEN, s, port, 0); }
 int accept(int s, int timeout_ms, uint32_t *ip) { return sys(SYS_ACCEPT, s, timeout_ms, (uint64_t)ip); }
 int gettid(void) { return sys(SYS_GETTID, 0, 0, 0); }

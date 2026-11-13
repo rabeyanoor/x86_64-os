@@ -30,6 +30,12 @@ struct uthread {
 struct process {
     int pid;
     int ppid;
+    int pgid;
+    int sid;
+    volatile int stopped;
+    int stop_sig;
+    int stop_report;
+    int cont_report;
     int priority;
     uint32_t uid;
     volatile int killed;
@@ -73,3 +79,9 @@ int process_thread_create(uint64_t entry, uint64_t stack_top, uint64_t arg0, uin
 __attribute__((noreturn)) void process_thread_exit(int code);
 int process_thread_join(int tid);
 int process_threads(struct process *p);
+struct process *process_first(void);
+int process_setpgid(int pid, int pgid);
+int process_getpgid(int pid);
+int process_setsid(void);
+int process_getsid(int pid);
+int process_group_exists(int pgid, int sid, int live);

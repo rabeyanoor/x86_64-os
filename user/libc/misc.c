@@ -40,8 +40,8 @@ void perror(const char *what) {
 }
 
 const char *state_name(int state) {
-    static const char *names[] = { "NEW", "READY", "RUNNING", "BLOCKED", "BLOCKED", "TERMINATED" };
-    return state >= 0 && state <= PROC_TERMINATED ? names[state] : "?";
+    static const char *names[] = { "NEW", "READY", "RUNNING", "BLOCKED", "BLOCKED", "TERMINATED", "STOPPED" };
+    return state >= 0 && state <= PROC_STOPPED ? names[state] : "?";
 }
 
 const char *user_name(int uid) {

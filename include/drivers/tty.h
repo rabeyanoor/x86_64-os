@@ -3,7 +3,10 @@
 #include <stdint.h>
 
 void tty_init(void);
-void tty_set_foreground(int pid, int caller);
+struct process;
+int tty_getpgrp(void);
+int tty_setpgrp(int pgid);
+void tty_session_exit(struct process *p);
 void tty_input(char c);
 int64_t tty_read(char *buf, uint64_t n);
 int tty_readable(void);

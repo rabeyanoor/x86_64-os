@@ -147,8 +147,11 @@ static void help(void) {
     puts("  sleep       Wait: sleep <seconds> (add & to run in background)");
     puts("  reboot      Restart system");
     puts("  shutdown    Power off");
+    puts("  jobs        List background and stopped jobs");
+    puts("  fg / bg     Continue a job in the foreground / background: fg %1");
     puts("  exit        Leave the shell (init starts a new one)");
     puts("  wc grep head  Count, search and cut text");
+    puts("\nCtrl+C interrupts and Ctrl+Z stops the foreground job.");
     puts("\nPipes and redirection: ls | grep txt, echo hi > file, echo more >> file, wc < file");
     puts("\nTests and tools: memtest, schedtest, schedsim, sectest, bench, forktest,");
     puts("threads, deadlock, fpu, hello, crash, stress");
@@ -165,13 +168,203 @@ static void show_motd(void) {
     close(fd);
 }
 
+#define MAX_JOBS 8
+#define MAX_FDS 16
+
+struct job {
+    int id;
+    int pgid;
+    int n;
+    int pids[MAX_STAGES];
+    int done[MAX_STAGES];
+    int status[MAX_STAGES];
+    int stopped;
+    int told;
+    char cmd[64];
+};
+
+static struct job jobs[MAX_JOBS];
+static int shell_pgid, interactive;
+static const int job_signals[] = { SIGINT, SIGQUIT, SIGTSTP, SIGTTIN, SIGTTOU };
+
+static void job_signals_to(sighandler_t h) {
+    for (unsigned i = 0; i < sizeof job_signals / sizeof job_signals[0]; i++)
+        signal(job_signals[i], h);
+}
+
+static void init_job_control(void) {
+    job_signals_to(SIG_IGN);
+    setsid();
+    shell_pgid = getpgrp();
+    interactive = tcsetpgrp(0, shell_pgid) == 0;
+}
+
+static void append_text(char *dst, const char *src, int size) {
+    int n = strlen(dst);
+    while (*src && n < size - 1)
+        dst[n++] = *src++;
+    dst[n] = 0;
+}
+
+static struct job *new_job(char **argv, int argc) {
+    int id = 1;
+    for (int i = 0; i < MAX_JOBS; i++)
+        if (jobs[i].id >= id)
+            id = jobs[i].id + 1;
+    for (int i = 0; i < MAX_JOBS; i++) {
+        struct job *j = &jobs[i];
+        if (j->id)
+            continue;
+        memset(j, 0, sizeof *j);
+        j->id = id;
+        for (int k = 0; k < argc; k++) {
+            if (k)
+                append_text(j->cmd, " ", sizeof j->cmd);
+            append_text(j->cmd, argv[k], sizeof j->cmd);
+        }
+        return j;
+    }
+    return 0;
+}
+
+static int job_finished(struct job *j) {
+    for (int i = 0; i < j->n; i++)
+        if (!j->done[i])
+            return 0;
+    return 1;
+}
+
+static void mark(int pid, int status) {
+    for (int i = 0; i < MAX_JOBS; i++) {
+        struct job *j = &jobs[i];
+        for (int k = 0; j->id && k < j->n; k++) {
+            if (j->pids[k] != pid)
+                continue;
+            if (WIFSTOPPED(status)) {
+                if (!j->stopped)
+                    j->told = 0;
+                j->stopped = 1;
+            } else if (WIFCONTINUED(status)) {
+                j->stopped = 0;
+            } else {
+                j->done[k] = 1;
+                j->status[k] = status;
+            }
+            return;
+        }
+    }
+}
+
+static struct job *find_job(int argc, char **argv) {
+    struct job *best = 0;
+    int want = argc > 1 ? atoi(argv[1][0] == '%' ? argv[1] + 1 : argv[1]) : 0;
+    for (int i = 0; i < MAX_JOBS; i++) {
+        struct job *j = &jobs[i];
+        if (!j->id || job_finished(j))
+            continue;
+        if (want ? j->id == want : !best || j->id > best->id)
+            best = j;
+    }
+    return best;
+}
+
+static void wait_job(struct job *j) {
+    while (!job_finished(j) && !j->stopped) {
+        int status;
+        int pid = waitpid(-j->pgid, &status, WUNTRACED);
+        if (pid < 0)
+            break;
+        mark(pid, status);
+    }
+}
+
+static void foreground(struct job *j, int cont) {
+    if (interactive)
+        tcsetpgrp(0, j->pgid);
+    if (cont) {
+        j->stopped = 0;
+        kill(-j->pgid, SIGCONT);
+    }
+    wait_job(j);
+    if (interactive)
+        tcsetpgrp(0, shell_pgid);
+    if (j->stopped) {
+        j->told = 1;
+        printf("\n[%d] stopped  %s\n", j->id, j->cmd);
+        return;
+    }
+    int code = j->status[j->n - 1];
+    if (code == -SIGINT || code == -SIGKILL)
+        puts("[interrupted]");
+    else if (code == -SIGHUP || code == -SIGTERM || code == -SIGQUIT)
+        printf("[terminated by signal %d]\n", -code);
+    else if (code != 0)
+        printf("[exit %d]\n", code);
+    j->id = 0;
+}
+
+static void report_jobs(void) {
+    int pid, status;
+    while ((pid = waitpid(-1, &status, WNOHANG | WUNTRACED | WCONTINUED)) > 0)
+        mark(pid, status);
+    for (int i = 0; i < MAX_JOBS; i++) {
+        struct job *j = &jobs[i];
+        if (!j->id)
+            continue;
+        if (job_finished(j)) {
+            int code = j->status[j->n - 1];
+            if (code)
+                printf("[%d] done, exit %d  %s\n", j->id, code, j->cmd);
+            else
+                printf("[%d] done  %s\n", j->id, j->cmd);
+            j->id = 0;
+        } else if (j->stopped && !j->told) {
+            j->told = 1;
+            printf("[%d] stopped  %s\n", j->id, j->cmd);
+        }
+    }
+}
+
+static void list_jobs(void) {
+    for (int i = 0; i < MAX_JOBS; i++)
+        if (jobs[i].id && !job_finished(&jobs[i]))
+            printf("[%d] %-8s %d  %s\n", jobs[i].id, jobs[i].stopped ? "stopped" : "running",
+                   jobs[i].pgid, jobs[i].cmd);
+}
+
+static int launch(struct stage *st, const char *path, int pgid, int fg) {
+    int pid = fork();
+    if (pid != 0) {
+        if (pid > 0)
+            setpgid(pid, pgid ? pgid : pid);
+        return pid;
+    }
+    setpgid(0, pgid);
+    if (fg && interactive)
+        tcsetpgrp(0, getpgrp());
+    job_signals_to(SIG_DFL);
+    for (int fd = 3; fd < MAX_FDS; fd++)
+        close(fd);
+    if (builtin(st->argv[0]))
+        exit(run_builtin(st->argv[0]));
+    execve(path, st->argv);
+    printf("%s: %s\n", st->argv[0], strerror(errno));
+    exit(127);
+}
+
 static void run_line(char **argv, int argc, int background) {
     struct stage st[MAX_STAGES];
     char *in, *out;
     int append;
+    struct job *j = new_job(argv, argc);
+    if (!j) {
+        puts("sh: too many jobs");
+        return;
+    }
     int n = parse(argv, argc, st, &in, &out, &append);
     if (n < 0) {
         puts("sh: syntax error");
+        j->id = 0;
         return;
     }
     int saved_in = dup(0), saved_out = dup(1);
@@ -179,14 +372,15 @@ static void run_line(char **argv, int argc, int background) {
         printf("sh: %s\n", strerror(errno));
         close(saved_in);
         close(saved_out);
+        j->id = 0;
         return;
     }
-    int pids[MAX_STAGES];
-    int started = 0, next_in = -1;
+    int next_in = -1;
     char path[160];
     for (int i = 0; i < n; i++) {
         const char *err = 0, *what = 0;
         int fd = -1;
+        struct dirent info;
         if (i > 0) {
             dup2(next_in, 0);
             close(next_in);
@@ -216,66 +410,66 @@ static void run_line(char **argv, int argc, int background) {
         } else if (!err) {
             dup2(saved_out, 1);
         }
+        if (!err && !builtin(st[i].argv[0])) {
+            find_program(st[i].argv[0], path, sizeof path);
+            if (stat(path, &info) < 0)
+                err = "command not found", what = st[i].argv[0];
+        }
         int pid = -1;
-        if (!err && builtin(st[i].argv[0])) {
-            pid = fork();
-            if (pid == 0)
-                exit(run_builtin(st[i].argv[0]));
+        if (!err) {
+            pid = launch(&st[i], path, j->pgid, !background);
             if (pid < 0)
                 err = strerror(errno), what = st[i].argv[0];
-        } else if (!err) {
-            find_program(st[i].argv[0], path, sizeof path);
-            pid = exec(path, st[i].argv);
-            if (pid < 0) {
-                what = st[i].argv[0];
-                err = errno == ENOENT ? "command not found" : strerror(errno);
-            }
         }
         if (err) {
             restore(saved_in, saved_out);
             printf("%s: %s\n", what, err);
             break;
         }
-        pids[started++] = pid;
+        if (!j->pgid)
+            j->pgid = pid;
+        j->pids[j->n++] = pid;
     }
     if (next_in >= 0)
         close(next_in);
     restore(saved_in, saved_out);
     close(saved_in);
     close(saved_out);
-    if (started == 0)
+    if (j->n == 0) {
+        j->id = 0;
         return;
+    }
     if (background) {
-        for (int i = 0; i < started; i++)
-            printf("[%d] running in the background\n", pids[i]);
+        printf("[%d] running in the background, job %%%d\n", j->pgid, j->id);
         return;
     }
-    int code = 0, last = pids[started - 1];
-    for (int i = 0; i < started; i++)
-        setfg(pids[i]);
-    waitpid(last, &code, 0);
-    setfg(0);
-    for (int i = 0; i < started - 1; i++) {
-        int c;
-        if (code == -SIGINT || code == -SIGKILL)
-            kill(pids[i], SIGKILL);
-        waitpid(pids[i], &c, 0);
+    foreground(j, 0);
+}
+
+static void resume(int argc, char **argv, int fg) {
+    struct job *j = find_job(argc, argv);
+    if (!j) {
+        printf("%s: no such job\n", argv[0]);
+        return;
     }
-    if (code == -SIGINT || code == -SIGKILL)
-        puts("[interrupted]");
-    else if (code != 0)
-        printf("[exit %d]\n", code);
+    if (fg) {
+        puts(j->cmd);
+        foreground(j, 1);
+    } else {
+        printf("[%d] %s &\n", j->id, j->cmd);
+        j->stopped = 0;
+        j->told = 1;
+        kill(-j->pgid, SIGCONT);
+    }
 }
 
 int main(void) {
     char line[256];
     char *argv[MAX_ARGS];
-    setfg(0);
+    init_job_control();
     show_motd();
     for (;;) {
-        int done, status;
-        while ((done = waitpid(-1, &status, WNOHANG)) > 0)
-            printf("[%d] done, exit %d\n", done, status);
+        report_jobs();
         printf("minios> ");
         if (getline(line, sizeof line) < 0)
             continue;
@@ -291,6 +485,11 @@ int main(void) {
                 printf("cd: %s: %s\n", dir, errno == ENOENT ? "no such directory" : strerror(errno));
         } else if (strcmp(argv[0], "exit") == 0) {
             return 0;
+        } else if (strcmp(argv[0], "jobs") == 0) {
+            report_jobs();
+            list_jobs();
+        } else if (strcmp(argv[0], "fg") == 0 || strcmp(argv[0], "bg") == 0) {
+            resume(argc, argv, argv[0][0] == 'f');
         } else {
             int background = 0;
             if (argc > 1 && strcmp(argv[argc - 1], "&") == 0) {

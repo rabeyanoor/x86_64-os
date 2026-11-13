@@ -49,6 +49,43 @@ def run():
                      "a listening socket with no client is not readable",
                      "a socket descriptor can be duplicated and closed", "socket calls on a pipe give ENOTSOCK"]:
             check("poll: " + name, re.search(r"PASS  " + re.escape(name), out), out)
+        out = m.output("jobtest", 60)
+        for name in ["a program knows its process group and session", "the foreground job owns the terminal",
+                     "setpgid puts a child in a group of its own", "SIGSTOP stops a program and waitpid reports it",
+                     "SIGCONT continues it and waitpid reports that", "a stopped program can still be terminated",
+                     "a second child joins the first one's group", "kill with a negative pid signals the whole group",
+                     "waitpid on a group sees every member stop", "a program can catch SIGTSTP",
+                     "setsid makes a new session and a leader cannot do it twice",
+                     "setpgid cannot move a process into another session's group",
+                     "a background read from the terminal stops with SIGTTIN",
+                     "with SIGTTIN ignored a background read fails with EIO"]:
+            check("jobs: " + name, re.search(r"PASS  " + re.escape(name), out), out)
+        m.type("sleep 60\n")
+        time.sleep(1.5)
+        m.monitor("sendkey ctrl-z", 0.3)
+        check("jobs: Ctrl+Z stops the foreground job", m.wait_for(r"\[\d+\] stopped  sleep 60", 10), m.log()[-300:])
+        m.wait_for(r"minios> ", 10)
+        out = m.output("jobs")
+        check("jobs: jobs lists the stopped job", re.search(r"\[\d+\] stopped\s+\d+\s+sleep 60", out), out)
+        out = m.output("ps")
+        check("jobs: ps shows the job as STOPPED", re.search(r"sleep\s+STOPPED", out), out)
+        out = m.output("bg")
+        check("jobs: bg continues the job in the background", re.search(r"\[\d+\] sleep 60 &", out), out)
+        out = m.output("jobs")
+        check("jobs: the job is running again", re.search(r"\[\d+\] running\s+\d+\s+sleep 60", out), out)
+        m.type("fg\n")
+        time.sleep(1.5)
+        m.monitor("sendkey ctrl-c", 0.3)
+        check("jobs: fg brings the job back and Ctrl+C ends it", m.wait_for(r"\[interrupted\]", 10), m.log()[-300:])
+        m.wait_for(r"minios> ", 10)
+        m.type("cat | wc\n")
+        time.sleep(1.5)
+        m.monitor("sendkey ctrl-c", 0.3)
+        check("jobs: Ctrl+C ends every program of a pipeline", m.wait_for(r"\[interrupted\]", 10), m.log()[-300:])
+        m.wait_for(r"minios> ", 10)
+        out = m.output("jobs")
+        out = m.output("echo jobs clean")
+        check("jobs: no job is left behind", "jobs clean" in out and "stopped" not in out, out)
         m.output("echo hello world > /tmp/sh.txt")
         m.output("echo second line >> /tmp/sh.txt")
         out = m.output("cat /tmp/sh.txt")

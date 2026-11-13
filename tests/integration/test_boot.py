@@ -30,7 +30,7 @@ def run():
                                     "Boot Mode:", "CPU:", "Memory:"]), out)
         out = m.output("ps")
         check("process to scheduler: ps shows init and the shell",
-              re.search(r"1\s+0\s+init", out) is not None and "shell" in out, out)
+              re.search(r"1\s+0\s+1\s+1\s+init", out) is not None and "shell" in out, out)
         out = m.output("whoami")
         check("the shell runs as a normal user", "user (uid 1000)" in out, out)
         out = m.output("uptime")

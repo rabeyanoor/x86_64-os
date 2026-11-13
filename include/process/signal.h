@@ -11,6 +11,9 @@ struct process;
 
 int signal_send(struct process *p, int sig);
 int signal_kill(int pid, int sig, uint32_t uid);
+int signal_group(int pgid, int sig, uint32_t uid);
+int signal_ignored(struct process *p, int sig);
+void signal_check_stop(void);
 int signal_for_exception(uint64_t vector);
 int signal_catches(struct process *p, int sig);
 void signal_deliver_syscall(struct syscall_frame *f);

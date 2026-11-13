@@ -94,5 +94,8 @@ void syscall_dispatch(struct syscall_frame *f) {
     f->rax = r;
     if (p->killed)
         process_exit(-9);
+    signal_check_stop();
+    if (p->killed)
+        process_exit(-9);
     signal_deliver_syscall(f);
 }

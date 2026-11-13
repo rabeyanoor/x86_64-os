@@ -3,7 +3,8 @@
 static const struct { const char *name; int sig; } names[] = {
     { "HUP", SIGHUP }, { "INT", SIGINT }, { "QUIT", SIGQUIT }, { "KILL", SIGKILL },
     { "USR1", SIGUSR1 }, { "USR2", SIGUSR2 }, { "PIPE", SIGPIPE }, { "ALRM", SIGALRM },
-    { "TERM", SIGTERM }, { "CHLD", SIGCHLD },
+    { "TERM", SIGTERM }, { "CHLD", SIGCHLD }, { "CONT", SIGCONT }, { "STOP", SIGSTOP },
+    { "TSTP", SIGTSTP }, { "TTIN", SIGTTIN }, { "TTOU", SIGTTOU },
 };
 
 static int parse_signal(const char *s) {
@@ -33,7 +34,7 @@ int main(int argc, char **argv) {
         i++;
     }
     if (i >= argc) {
-        puts("usage: kill [-SIGNAL] <pid>   (kill -l lists signals)");
+        puts("usage: kill [-SIGNAL] <pid>   (-<pgid> for a group, kill -l lists signals)");
         return 1;
     }
     int pid = atoi(argv[i]);
@@ -45,7 +46,9 @@ int main(int argc, char **argv) {
         printf("kill: %d: %s\n", pid, strerror(errno));
         return 1;
     }
-    if (sig == SIGTERM || sig == SIGKILL)
+    if (pid < 0)
+        printf("kill: sent signal %d to process group %d\n", sig, -pid);
+    else if (sig == SIGTERM || sig == SIGKILL)
         printf("kill: process %d terminated\n", pid);
     else
         printf("kill: sent signal %d to process %d\n", sig, pid);

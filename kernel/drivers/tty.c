@@ -17,11 +17,8 @@ static char ring[RING];
 static uint64_t head, tail;
 static semaphore_t lines;
 static mutex_t read_lock;
-#define MAX_FG 4
-
-static int foreground[MAX_FG];
-static int foreground_count;
-static int owner;
+static int fg_pgrp;
+static int session;
 
 void tty_init(void) {
     sem_init(&lines, 0);
@@ -44,14 +41,13 @@ void tty_input(char c) {
         }
         return;
     }
-    if (c == 3) {
+    if (c == 3 || c == 26 || c == 28) {
         echo('^');
-        echo('C');
+        echo(c == 3 ? 'C' : c == 26 ? 'Z' : '\\');
         echo('\n');
         line_len = 0;
-        for (int i = 0; i < foreground_count; i++)
-            if (foreground[i] > 1)
-                signal_kill(foreground[i], SIGINT, UID_ROOT);
+        if (fg_pgrp)
+            signal_group(fg_pgrp, c == 3 ? SIGINT : c == 26 ? SIGTSTP : SIGQUIT, UID_ROOT);
         return;
     }
     if (c != '\n' && (c < ' ' || c > '~'))
@@ -72,33 +68,66 @@ void tty_input(char c) {
     line_len = 0;
 }
 
-void tty_set_foreground(int pid, int caller) {
+static int session_alive(void) {
+    struct process *leader = session ? process_find(session) : 0;
+    return leader && !leader->exited;
+}
+
+int tty_getpgrp(void) {
+    return session_alive() ? fg_pgrp : 0;
+}
+
+int tty_setpgrp(int pgid) {
+    struct process *p = process_current();
     uint64_t flags = irq_save();
-    if (pid > 0) {
-        if (foreground_count < MAX_FG)
-            foreground[foreground_count++] = pid;
-    } else {
-        foreground_count = 0;
-        owner = caller;
+    int r = 0;
+    if (!session_alive()) {
+        if (p->sid != p->pid)
+            r = -ENOTTY;
+        else
+            session = p->sid, fg_pgrp = p->pgid;
+    } else if (p->sid != session) {
+        r = -ENOTTY;
+    }
+    if (!r && (pgid <= 0 || !process_group_exists(pgid, p->sid, 0)))
+        r = -EPERM;
+    if (!r && p->pgid != fg_pgrp && process_group_exists(fg_pgrp, session, 1) && !signal_ignored(p, SIGTTOU)) {
+        signal_group(p->pgid, SIGTTOU, UID_ROOT);
+        r = -EINTR;
+    }
+    if (!r)
+        fg_pgrp = pgid;
+    irq_restore(flags);
+    return r;
+}
+
+void tty_session_exit(struct process *p) {
+    uint64_t flags = irq_save();
+    if (session && p->pid == session) {
+        if (fg_pgrp && fg_pgrp != p->pgid)
+            signal_group(fg_pgrp, SIGHUP, UID_ROOT);
+        for (struct process *q = process_first(); q; q = q->next)
+            if (q != p && q->sid == session && q->stopped && !q->exited) {
+                signal_send(q, SIGHUP);
+                signal_send(q, SIGCONT);
+            }
+        session = 0;
+        fg_pgrp = 0;
     }
     irq_restore(flags);
 }
 
-static int may_read(void) {
-    struct process *p = process_current();
+static int may_read(struct process *p) {
     if (!p)
         return 1;
     uint64_t flags = irq_save();
     int ok;
-    if (foreground_count > 0) {
+    if (!session_alive() || !process_group_exists(fg_pgrp, session, 1) || p->pgid == fg_pgrp)
+        ok = 1;
+    else if (p->sid == session)
+        ok = -1;
+    else
         ok = 0;
-        for (int i = 0; i < foreground_count; i++)
-            if (foreground[i] == p->pid)
-                ok = 1;
-    } else {
-        struct process *o = owner ? process_find(owner) : 0;
-        ok = !o || o->exited || o == p;
-    }
     irq_restore(flags);
     return ok;
 }
@@ -106,10 +135,19 @@ static int may_read(void) {
 int64_t tty_read(char *buf, uint64_t n) {
     if (n == 0)
         return 0;
-    while (!may_read()) {
+    struct process *p = process_current();
+    int ok;
+    while ((ok = may_read(p)) != 1) {
+        if (ok < 0) {
+            if (signal_ignored(p, SIGTTIN))
+                return -EIO;
+            signal_group(p->pgid, SIGTTIN, UID_ROOT);
+            signal_check_stop();
+        } else {
+            sleep(50);
+        }
         if (thread_killed(thread_current()))
             return -EINTR;
-        sleep(50);
     }
     if (mutex_lock_interruptible(&read_lock))
         return -EINTR;

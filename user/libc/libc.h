@@ -6,8 +6,6 @@
 
 #include <minios.h>
 
-#define WNOHANG 1
-
 extern int errno;
 
 int64_t read(int fd, void *buf, uint64_t n);
@@ -85,7 +83,13 @@ __attribute__((noreturn)) void thread_exit(int code);
 int thread_join(int tid);
 int gettid(void);
 int usbinfo(int index, struct usb_info *out);
-int setfg(int pid);
+int setpgid(int pid, int pgid);
+int getpgid(int pid);
+int getpgrp(void);
+int setsid(void);
+int getsid(int pid);
+int tcsetpgrp(int fd, int pgid);
+int tcgetpgrp(int fd);
 int listen(int s, int port);
 int accept(int s, int timeout_ms, uint32_t *ip);
 int64_t http_get(const char *url, int out_fd, char *status, int status_size, int verbose);

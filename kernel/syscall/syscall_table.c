@@ -698,9 +698,38 @@ static int64_t sys_usbinfo(struct syscall_frame *f) {
     return copy_to_user(f->rsi, &u, sizeof u) ? -EFAULT : 1;
 }
 
-static int64_t sys_setfg(struct syscall_frame *f) {
-    tty_set_foreground((int)f->rdi, cur()->pid);
-    return 0;
+static int tty_fd(int64_t fd) {
+    struct file *file = get_fd(fd);
+    if (!file)
+        return -EBADF;
+    return file->ops == dev_console_ops() ? 0 : -ENOTTY;
+}
+
+static int64_t sys_tcsetpgrp(struct syscall_frame *f) {
+    int r = tty_fd(f->rdi);
+    return r ? r : tty_setpgrp((int)f->rsi);
+}
+
+static int64_t sys_tcgetpgrp(struct syscall_frame *f) {
+    int r = tty_fd(f->rdi);
+    return r ? r : tty_getpgrp();
+}
+
+static int64_t sys_setpgid(struct syscall_frame *f) {
+    return process_setpgid((int)f->rdi, (int)f->rsi);
+}
+
+static int64_t sys_getpgid(struct syscall_frame *f) {
+    return process_getpgid((int)f->rdi);
+}
+
+static int64_t sys_setsid(struct syscall_frame *f) {
+    (void)f;
+    return process_setsid();
+}
+
+static int64_t sys_getsid(struct syscall_frame *f) {
+    return process_getsid((int)f->rdi);
 }
 
 static int64_t sys_listen(struct syscall_frame *f) {
@@ -734,7 +763,8 @@ const syscall_fn syscall_table[SYS_COUNT] = {
     [SYS_DUP] = sys_dup, [SYS_DUP2] = sys_dup2, [SYS_LSEEK] = sys_lseek, [SYS_PIPE] = sys_pipe,
     [SYS_SIGACTION] = sys_sigaction, [SYS_SIGPROCMASK] = sys_sigprocmask, [SYS_SIGRETURN] = sys_sigreturn, [SYS_POLL] = sys_poll,
     [SYS_MMAP] = sys_mmap, [SYS_MUNMAP] = sys_munmap, [SYS_MPROTECT] = sys_mprotect,
-    [SYS_SETFG] = sys_setfg,
+    [SYS_TCSETPGRP] = sys_tcsetpgrp, [SYS_TCGETPGRP] = sys_tcgetpgrp, [SYS_SETPGID] = sys_setpgid,
+    [SYS_GETPGID] = sys_getpgid, [SYS_SETSID] = sys_setsid, [SYS_GETSID] = sys_getsid,
     [SYS_USBINFO] = sys_usbinfo,
     [SYS_MUTEX_CREATE] = sys_mutex_create, [SYS_MUTEX_LOCK] = sys_mutex_lock,
     [SYS_MUTEX_UNLOCK] = sys_mutex_unlock, [SYS_MUTEX_DESTROY] = sys_mutex_destroy,

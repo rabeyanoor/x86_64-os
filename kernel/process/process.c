@@ -15,6 +15,7 @@
 #include <net/net.h>
 #include <gui/window_manager.h>
 #include <sync/umutex.h>
+#include <drivers/tty.h>
 
 static struct process *procs;
 static int next_pid = 1;
@@ -26,6 +27,10 @@ struct process *process_current(void) {
 
 int thread_killed(struct thread *t) {
     return t && t->proc && (t->proc->killed || (t->proc->sig_pending & ~t->proc->sig_mask));
+}
+
+struct process *process_first(void) {
+    return procs;
 }
 
 struct process *process_find(int pid) {
@@ -126,6 +131,8 @@ static void set_name(struct process *p, const char *path) {
 static void link_process(struct process *p, thread_fn fn) {
     uint64_t flags = irq_save();
     p->pid = next_pid++;
+    if (!p->pgid)
+        p->pgid = p->sid = p->pid;
     p->next = procs;
     procs = p;
     p->next_tid = 2;
@@ -260,6 +267,10 @@ int process_spawn_as(const char *path, int argc, const char *const *argv, int ui
         p->fds[1] = vfs_dup(con);
         p->fds[2] = vfs_dup(con);
     }
+    if (parent) {
+        p->pgid = parent->pgid;
+        p->sid = parent->sid;
+    }
     link_process(p, user_start);
     return p->pid;
 }
@@ -340,27 +351,52 @@ static void unlink_process(struct process *p) {
     *pp = p->next;
 }
 
-int process_wait(int pid, int *status, int nohang) {
+static int wait_matches(struct process *me, struct process *p, int pid) {
+    if (p->ppid != (me ? me->pid : 0))
+        return 0;
+    if (pid > 0)
+        return p->pid == pid;
+    if (pid == -1 || !me)
+        return 1;
+    return p->pgid == (pid == 0 ? me->pgid : -pid);
+}
+
+int process_wait(int pid, int *status, int options) {
     struct process *me = process_current();
-    int mypid = me ? me->pid : 0;
     for (;;) {
         uint64_t flags = irq_save();
-        int have_child = 0;
+        int have_child = 0, id = 0;
         struct process *done = 0;
         for (struct process *p = procs; p; p = p->next) {
-            if (p->ppid != mypid || (pid > 0 && p->pid != pid))
+            if (!wait_matches(me, p, pid))
                 continue;
             have_child = 1;
             if (p->exited) {
                 done = p;
                 break;
             }
+            if ((options & WUNTRACED) && p->stop_report) {
+                p->stop_report = 0;
+                id = p->pid;
+                if (status)
+                    *status = WSTOP_MARK | p->stop_sig;
+                break;
+            }
+            if ((options & WCONTINUED) && p->cont_report) {
+                p->cont_report = 0;
+                id = p->pid;
+                if (status)
+                    *status = WCONT_MARK;
+                break;
+            }
         }
         if (done)
             unlink_process(done);
         irq_restore(flags);
+        if (id)
+            return id;
         if (done) {
-            int id = done->pid;
+            id = done->pid;
             if (status)
                 *status = done->exit_code;
             kfree(done);
@@ -368,13 +404,65 @@ int process_wait(int pid, int *status, int nohang) {
         }
         if (!have_child)
             return -ECHILD;
-        if (nohang)
+        if (options & WNOHANG)
             return 0;
         if (me)
             sem_wait(&me->child_exit);
         else
             sleep(10);
     }
+}
+
+int process_group_exists(int pgid, int sid, int live) {
+    for (struct process *p = procs; p; p = p->next)
+        if (p->pgid == pgid && p->sid == sid && !(live && p->exited))
+            return 1;
+    return 0;
+}
+
+int process_setpgid(int pid, int pgid) {
+    struct process *me = process_current();
+    if (pgid < 0)
+        return -EINVAL;
+    uint64_t flags = irq_save();
+    struct process *p = pid ? process_find(pid) : me;
+    int r = 0;
+    if (!p || p->exited || (p != me && p->ppid != me->pid))
+        r = -ESRCH;
+    else if (p->sid != me->sid || p->sid == p->pid)
+        r = -EPERM;
+    else {
+        if (!pgid)
+            pgid = p->pid;
+        if (pgid != p->pid && !process_group_exists(pgid, me->sid, 0))
+            r = -EPERM;
+        else
+            p->pgid = pgid;
+    }
+    irq_restore(flags);
+    return r;
+}
+
+int process_getpgid(int pid) {
+    struct process *p = pid ? process_find(pid) : process_current();
+    return p && !p->exited ? p->pgid : -ESRCH;
+}
+
+int process_getsid(int pid) {
+    struct process *p = pid ? process_find(pid) : process_current();
+    return p && !p->exited ? p->sid : -ESRCH;
+}
+
+int process_setsid(void) {
+    struct process *me = process_current();
+    uint64_t flags = irq_save();
+    int r = -EPERM;
+    if (me->pgid != me->pid && !process_group_exists(me->pid, me->sid, 0)) {
+        me->pgid = me->sid = me->pid;
+        r = me->pid;
+    }
+    irq_restore(flags);
+    return r;
 }
 
 void process_exit(int code) {
@@ -413,6 +501,7 @@ void process_exit(int code) {
         p->fds[i] = 0;
     }
     wm_destroy_owner(p->pid);
+    tty_session_exit(p);
     sched_account_exit(thread_current());
     cli();
     p->cpu_ms = thread_current()->ticks * 1000 / PIT_HZ;
@@ -447,6 +536,8 @@ int process_list(struct proc_info *out, int max) {
         memset(&out[n], 0, sizeof out[n]);
         out[n].pid = p->pid;
         out[n].ppid = p->ppid;
+        out[n].pgid = p->pgid;
+        out[n].sid = p->sid;
         strncpy(out[n].name, p->name, sizeof out[n].name - 1);
         out[n].uid = p->uid;
         out[n].priority = p->priority;
@@ -454,7 +545,7 @@ int process_list(struct proc_info *out, int max) {
             out[n].state = PROC_TERMINATED;
             out[n].cpu_ms = p->cpu_ms;
         } else {
-            out[n].state = (int)p->thread->state;
+            out[n].state = p->stopped ? PROC_STOPPED : (int)p->thread->state;
             out[n].cpu_ms = p->thread->ticks * 1000 / PIT_HZ;
             out[n].mem_kb = vmm_user_pages(p->pml4) * PAGE_SIZE / 1024;
             out[n].threads = process_threads(p);

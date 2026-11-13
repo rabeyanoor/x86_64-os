@@ -121,6 +121,8 @@ void interrupt_dispatch(struct regs *r) {
         pic_eoi(irq);
         for (int i = 0; i < IRQ_SHARED && irq_handlers[irq][i]; i++)
             irq_handlers[irq][i](r);
+        if ((r->cs & 3) && process_current() && process_current()->stopped)
+            signal_check_stop();
         if ((r->cs & 3) && process_current() && process_current()->killed)
             process_exit(-9);
         if (r->cs & 3)

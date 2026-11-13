@@ -19,8 +19,14 @@ struct sigframe {
 
 extern void signal_iret(struct regs *r) __attribute__((noreturn));
 
+#define STOP_SIGNALS ((1u << SIGSTOP) | (1u << SIGTSTP) | (1u << SIGTTIN) | (1u << SIGTTOU))
+
 static int ignored_by_default(int sig) {
     return sig == SIGCHLD || sig == SIGCONT;
+}
+
+static int stops_by_default(int sig) {
+    return (STOP_SIGNALS >> sig) & 1;
 }
 
 static void wake_all(struct process *p) {
@@ -31,16 +37,51 @@ static void wake_all(struct process *p) {
             thread_wake(p->uthreads[i].thread);
 }
 
+static void notify_parent(struct process *p) {
+    struct process *parent = process_find(p->ppid);
+    if (!parent || parent == p || parent->exited)
+        return;
+    signal_send(parent, SIGCHLD);
+    sem_post(&parent->child_exit);
+}
+
+int signal_ignored(struct process *p, int sig) {
+    return p->sig_handler[sig] == SIG_IGN_HANDLER || (p->sig_mask & (1u << sig));
+}
+
 int signal_send(struct process *p, int sig) {
-    if (sig <= 0 || sig >= NSIG || sig == SIGSTOP)
+    if (sig <= 0 || sig >= NSIG)
         return -EINVAL;
     uint64_t flags = irq_save();
     if (p->exited) {
         irq_restore(flags);
         return -ESRCH;
     }
-    uint64_t h = sig == SIGKILL ? SIG_DFL_HANDLER : p->sig_handler[sig];
+    if (sig == SIGCONT) {
+        p->sig_pending &= ~STOP_SIGNALS;
+        if (p->stopped) {
+            p->stopped = 0;
+            p->stop_report = 0;
+            p->cont_report = 1;
+            notify_parent(p);
+        }
+        wake_all(p);
+    } else if (stops_by_default(sig)) {
+        p->sig_pending &= ~(1u << SIGCONT);
+    }
+    uint64_t h = sig == SIGKILL || sig == SIGSTOP ? SIG_DFL_HANDLER : p->sig_handler[sig];
     if (h == SIG_IGN_HANDLER || (h == SIG_DFL_HANDLER && ignored_by_default(sig))) {
+        irq_restore(flags);
+        return 0;
+    }
+    if (h == SIG_DFL_HANDLER && stops_by_default(sig)) {
+        if (!p->stopped && !p->killed) {
+            p->stopped = 1;
+            p->stop_sig = sig;
+            p->stop_report = 1;
+            p->cont_report = 0;
+            notify_parent(p);
+        }
         irq_restore(flags);
         return 0;
     }
@@ -57,14 +98,64 @@ int signal_send(struct process *p, int sig) {
     return 0;
 }
 
+void signal_check_stop(void) {
+    struct process *p = process_current();
+    while (p && p->stopped && !p->killed)
+        sleep(20);
+}
+
+static int may_signal(struct process *p, uint32_t uid) {
+    return uid == UID_ROOT || p->uid == uid;
+}
+
+int signal_group(int pgid, int sig, uint32_t uid) {
+    if (sig < 0 || sig >= NSIG || pgid <= 0)
+        return -EINVAL;
+    uint64_t flags = irq_save();
+    int found = 0, sent = 0;
+    for (struct process *p = process_first(); p; p = p->next) {
+        if (p->exited || p->pgid != pgid || p->pid == 1)
+            continue;
+        found = 1;
+        if (!may_signal(p, uid))
+            continue;
+        sent = 1;
+        if (sig)
+            signal_send(p, sig);
+    }
+    irq_restore(flags);
+    return sent ? 0 : found ? -EPERM : -ESRCH;
+}
+
+static int signal_all(int sig, uint32_t uid) {
+    struct process *me = process_current();
+    uint64_t flags = irq_save();
+    int sent = 0;
+    for (struct process *p = process_first(); p; p = p->next) {
+        if (p->exited || p->pid == 1 || p == me || !may_signal(p, uid))
+            continue;
+        sent = 1;
+        if (sig)
+            signal_send(p, sig);
+    }
+    irq_restore(flags);
+    return sent ? 0 : -ESRCH;
+}
+
 int signal_kill(int pid, int sig, uint32_t uid) {
     if (sig < 0 || sig >= NSIG)
         return -EINVAL;
+    if (pid == -1)
+        return signal_all(sig, uid);
+    if (pid <= 0) {
+        struct process *me = process_current();
+        return signal_group(pid == 0 ? (me ? me->pgid : 0) : -pid, sig, uid);
+    }
     uint64_t flags = irq_save();
     struct process *p = process_find(pid);
     int r = -ESRCH;
     if (p && !p->exited) {
-        if (uid != UID_ROOT && p->uid != uid)
+        if (!may_signal(p, uid))
             r = -EPERM;
         else if (pid == 1)
             r = -EPERM;
@@ -212,6 +303,8 @@ int64_t signal_mask(int how, uint32_t set) {
 }
 
 void signal_fork(struct process *parent, struct process *child) {
+    child->pgid = parent->pgid;
+    child->sid = parent->sid;
     memcpy(child->sig_handler, parent->sig_handler, sizeof child->sig_handler);
     child->sig_restorer = parent->sig_restorer;
     child->sig_mask = parent->sig_mask;
