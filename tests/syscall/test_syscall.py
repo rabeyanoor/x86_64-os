@@ -90,7 +90,16 @@ def run():
             m.output("kill " + cp.group(1))
             m.output("echo reap")
             out = m.output("ps")
-            check("tty: kill stops a process waiting for keyboard input", re.search(r"\bcat\b", out) is None, out)
+            check("tty: kill stops a process waiting for keyboard input",
+                  "shell" in out and re.search(r"\bcat\b", out) is None, out)
+        out = m.output("cat /dev/console &")
+        cp = re.search(r"\[(\d+)\] running", out)
+        out = m.output("echo the shell still reads the keyboard")
+        check("tty: a background program cannot take the shell's input",
+              "the shell still reads the keyboard" in out.split("\n", 1)[-1], out)
+        if cp:
+            m.output("kill " + cp.group(1))
+            m.output("echo reap")
         m.type("sleep 60\n")
         time.sleep(1.5)
         m.monitor("sendkey ctrl-c", 0.3)

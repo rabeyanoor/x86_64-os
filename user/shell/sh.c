@@ -251,7 +251,8 @@ static void run_line(char **argv, int argc, int background) {
         return;
     }
     int code = 0, last = pids[started - 1];
-    setfg(last);
+    for (int i = 0; i < started; i++)
+        setfg(pids[i]);
     waitpid(last, &code, 0);
     setfg(0);
     for (int i = 0; i < started - 1; i++) {
@@ -269,6 +270,7 @@ static void run_line(char **argv, int argc, int background) {
 int main(void) {
     char line[256];
     char *argv[MAX_ARGS];
+    setfg(0);
     show_motd();
     for (;;) {
         int done, status;

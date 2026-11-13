@@ -595,7 +595,7 @@ static int64_t sys_usbinfo(struct syscall_frame *f) {
 }
 
 static int64_t sys_setfg(struct syscall_frame *f) {
-    tty_set_foreground((int)f->rdi);
+    tty_set_foreground((int)f->rdi, cur()->pid);
     return 0;
 }
 
