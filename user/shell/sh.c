@@ -257,11 +257,11 @@ static void run_line(char **argv, int argc, int background) {
     setfg(0);
     for (int i = 0; i < started - 1; i++) {
         int c;
-        if (code == -9)
-            kill(pids[i]);
+        if (code == -SIGINT || code == -SIGKILL)
+            kill(pids[i], SIGKILL);
         waitpid(pids[i], &c, 0);
     }
-    if (code == -9)
+    if (code == -SIGINT || code == -SIGKILL)
         puts("[interrupted]");
     else if (code != 0)
         printf("[exit %d]\n", code);

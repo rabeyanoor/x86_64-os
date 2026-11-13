@@ -11,6 +11,14 @@
 #define STACK_MAX    (1024 * 1024)
 #define STACK_EAGER  4
 #define MAX_UTHREADS 8
+#define MAX_VMAS     32
+#define MMAP_BASE    0x0000100000000000UL
+#define MMAP_END     0x0000700000000000UL
+
+struct vma {
+    uint64_t start, end;
+    uint32_t prot, flags;
+};
 
 struct uthread {
     struct thread *thread;
@@ -40,6 +48,12 @@ struct process {
     struct uthread uthreads[MAX_UTHREADS];
     int next_tid;
     int kill_code;
+    struct vma vmas[MAX_VMAS];
+    int nvmas;
+    uint64_t sig_handler[NSIG];
+    uint64_t sig_restorer;
+    volatile uint32_t sig_pending;
+    uint32_t sig_mask;
     struct process *next;
 };
 

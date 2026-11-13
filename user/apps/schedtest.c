@@ -43,7 +43,7 @@ static int state_of(int pid) {
 
 static void stop(int *pids, int n) {
     for (int i = 0; i < n; i++) {
-        kill(pids[i]);
+        kill(pids[i], SIGKILL);
         wait(pids[i]);
     }
 }

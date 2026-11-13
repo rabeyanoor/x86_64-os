@@ -1,3 +1,4 @@
+#include <process/signal.h>
 #include <arch/idt.h>
 #include <arch/gdt.h>
 #include <arch/pic.h>
@@ -73,6 +74,11 @@ int irq_register(uint8_t irq, irq_handler_t handler) {
 static void exception(struct regs *r) {
     if (r->vector == 14 && page_fault_handle(r, read_cr2()))
         return;
+    if ((r->cs & 3) && signal_catches(process_current(), signal_for_exception(r->vector))) {
+        process_current()->sig_pending |= 1u << signal_for_exception(r->vector);
+        signal_deliver_regs(r);
+        return;
+    }
     cli();
     if ((r->cs & 3) && process_current()) {
         kprintf("\n[%s] %s at rip %lx", process_current()->name, exception_names[r->vector], r->rip);
@@ -117,5 +123,7 @@ void interrupt_dispatch(struct regs *r) {
             irq_handlers[irq][i](r);
         if ((r->cs & 3) && process_current() && process_current()->killed)
             process_exit(-9);
+        if (r->cs & 3)
+            signal_deliver_regs(r);
     }
 }

@@ -19,4 +19,10 @@ _start:
     call exit
     ud2
 
+global __restore_rt
+__restore_rt:
+    mov eax, 69
+    syscall
+    ud2
+
 section .note.GNU-stack noalloc noexec nowrite progbits

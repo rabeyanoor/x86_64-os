@@ -28,6 +28,7 @@ const char *strerror(int err) {
     case EINTR: return "interrupted";
     case ESPIPE: return "illegal seek";
     case EPIPE: return "broken pipe";
+    case ENODEV: return "no such device";
     default: return "unknown error";
     }
 }

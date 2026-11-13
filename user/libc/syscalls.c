@@ -28,6 +28,18 @@ int dup(int fd) { return sys(SYS_DUP, fd, 0, 0); }
 int dup2(int fd, int to) { return sys(SYS_DUP2, fd, to, 0); }
 int64_t lseek(int fd, int64_t offset, int whence) { return sys(SYS_LSEEK, fd, offset, whence); }
 int pipe(int fds[2]) { return sys(SYS_PIPE, (uint64_t)fds, 0, 0); }
+void *mmap(void *addr, uint64_t len, int prot, int flags, int fd, int64_t offset) {
+    (void)fd;
+    (void)offset;
+    int64_t r = syscall6(SYS_MMAP, (uint64_t)addr, len, prot, flags, 0);
+    if (r < 0 && r > -4096) {
+        errno = (int)-r;
+        return MAP_FAILED;
+    }
+    return (void *)r;
+}
+int munmap(void *addr, uint64_t len) { return sys(SYS_MUNMAP, (uint64_t)addr, len, 0); }
+int mprotect(void *addr, uint64_t len, int prot) { return sys(SYS_MPROTECT, (uint64_t)addr, len, prot); }
 int exec(const char *path, char *const argv[]) { return sys(SYS_EXEC, (uint64_t)path, (uint64_t)argv, 0); }
 int execve(const char *path, char *const argv[]) { return sys(SYS_EXECVE, (uint64_t)path, (uint64_t)argv, 0); }
 int fork(void) { return sys(SYS_FORK, 0, 0, 0); }
@@ -52,7 +64,21 @@ uint64_t uptime_ms(void) { return sys(SYS_UPTIME, 0, 0, 0); }
 int meminfo(struct mem_info *out) { return sys(SYS_MEMINFO, (uint64_t)out, 0, 0); }
 int sysinfo(struct sys_info *out) { return sys(SYS_SYSINFO, (uint64_t)out, 0, 0); }
 int ps(struct proc_info *out, int max) { return sys(SYS_PS, (uint64_t)out, max, 0); }
-int kill(int pid) { return sys(SYS_KILL, pid, 0, 0); }
+int kill(int pid, int sig) { return sys(SYS_KILL, pid, sig, 0); }
+int raise(int sig) { return kill(getpid(), sig); }
+extern void __restore_rt(void);
+sighandler_t signal(int sig, sighandler_t handler) {
+    int64_t r = sys(SYS_SIGACTION, sig, (uint64_t)handler, (uint64_t)__restore_rt);
+    return r < 0 ? SIG_ERR : (sighandler_t)r;
+}
+int sigprocmask(int how, const sigset_t *set, sigset_t *old) {
+    int64_t r = set ? sys(SYS_SIGPROCMASK, how, *set, 0) : sys(SYS_SIGPROCMASK, SIG_BLOCK, 0, 0);
+    if (r < 0)
+        return -1;
+    if (old)
+        *old = (sigset_t)r;
+    return 0;
+}
 int setpriority(int pid, int priority) { return sys(SYS_SETPRIORITY, pid, priority, 0); }
 int schedinfo(struct sched_info *out) { return sys(SYS_SCHEDINFO, (uint64_t)out, 0, 0); }
 int schedset(int policy, uint64_t quantum_ms) { return sys(SYS_SCHEDSET, policy, quantum_ms, 0); }

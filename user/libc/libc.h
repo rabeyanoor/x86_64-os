@@ -18,6 +18,11 @@ int dup(int fd);
 int dup2(int fd, int to);
 int64_t lseek(int fd, int64_t offset, int whence);
 int pipe(int fds[2]);
+
+#define MAP_FAILED ((void *)-1)
+void *mmap(void *addr, uint64_t len, int prot, int flags, int fd, int64_t offset);
+int munmap(void *addr, uint64_t len);
+int mprotect(void *addr, uint64_t len, int prot);
 __attribute__((noreturn)) void exit(int code);
 int exec(const char *path, char *const argv[]);
 int execve(const char *path, char *const argv[]);
@@ -45,7 +50,16 @@ int meminfo(struct mem_info *out);
 uint64_t free_kb(void);
 int sysinfo(struct sys_info *out);
 int ps(struct proc_info *out, int max);
-int kill(int pid);
+int kill(int pid, int sig);
+int raise(int sig);
+typedef void (*sighandler_t)(int);
+typedef uint32_t sigset_t;
+#define SIG_DFL ((sighandler_t)0)
+#define SIG_IGN ((sighandler_t)1)
+#define SIG_ERR ((sighandler_t)-1)
+#define sigmask(sig) (1u << (sig))
+sighandler_t signal(int sig, sighandler_t handler);
+int sigprocmask(int how, const sigset_t *set, sigset_t *old);
 int setpriority(int pid, int priority);
 int schedinfo(struct sched_info *out);
 int schedset(int policy, uint64_t quantum_ms);

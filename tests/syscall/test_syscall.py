@@ -31,6 +31,15 @@ def run():
                      "lseek moves within a file (SET, CUR, END)", "lseek on a pipe gives ESPIPE",
                      "pipe fails cleanly when the descriptor table is full"]:
             check("fd: " + name, re.search(r"PASS  " + re.escape(name), out), out)
+        out = m.output("sigtest", 90)
+        for name in ["a handler runs for a signal sent to itself", "a blocked signal waits until it is unblocked",
+                     "a signal is blocked while its handler runs", "registers and FPU state survive a handler",
+                     "a signal interrupts a busy loop and the loop goes on", "SIGTERM ends a program by default",
+                     "SIG_IGN ignores SIGTERM and SIGKILL still ends it", "a SIGSEGV handler catches a bad pointer",
+                     "a signal wakes a sleeping program with EINTR", "SIGCHLD arrives when a child exits",
+                     "writing to a closed pipe ends the writer with SIGPIPE", "SIGKILL cannot be caught",
+                     "kill with signal 0 checks that a process exists"]:
+            check("signal: " + name, re.search(r"PASS  " + re.escape(name), out), out)
         m.output("echo hello world > /tmp/sh.txt")
         m.output("echo second line >> /tmp/sh.txt")
         out = m.output("cat /tmp/sh.txt")

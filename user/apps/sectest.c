@@ -116,7 +116,7 @@ int main(void) {
         if (fd >= 0)
             close(fd);
         check("user cannot delete /bin/ls", unlink("/bin/ls") < 0 && errno == EACCES);
-        check("user cannot kill init", kill(1) < 0 && errno == EPERM);
+        check("user cannot kill init", kill(1, SIGKILL) < 0 && errno == EPERM);
         check("user cannot become root", setuid(UID_ROOT) < 0 && errno == EPERM);
         check("user cannot raise its own priority", setpriority(getpid(), 0) < 0 && errno == EPERM);
     }

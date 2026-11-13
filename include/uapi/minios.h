@@ -14,7 +14,8 @@ enum {
     SYS_WIN_CREATE, SYS_WIN_UPDATE, SYS_WIN_EVENT, SYS_NOTIFY,
     SYS_MUTEX_CREATE, SYS_MUTEX_LOCK, SYS_MUTEX_UNLOCK, SYS_MUTEX_DESTROY,
     SYS_THREAD_CREATE, SYS_THREAD_EXIT, SYS_THREAD_JOIN, SYS_GETTID, SYS_USBINFO, SYS_SETFG, SYS_LISTEN, SYS_ACCEPT,
-    SYS_DUP, SYS_DUP2, SYS_LSEEK, SYS_PIPE,
+    SYS_DUP, SYS_DUP2, SYS_LSEEK, SYS_PIPE, SYS_MMAP, SYS_MUNMAP, SYS_MPROTECT,
+    SYS_SIGACTION, SYS_SIGPROCMASK, SYS_SIGRETURN,
     SYS_COUNT
 };
 
@@ -44,12 +45,47 @@ enum {
 #define EINTR        4
 #define ESPIPE      29
 #define EPIPE       32
+#define ENODEV      19
 
 #define O_READ   0
 #define O_CREATE 1
 #define O_TRUNC  2
 #define O_APPEND 4
 #define O_WRITE  8
+
+#define PROT_NONE  0
+#define PROT_READ  1
+#define PROT_WRITE 2
+#define PROT_EXEC  4
+
+#define MAP_SHARED    0x01
+#define MAP_PRIVATE   0x02
+#define MAP_FIXED     0x10
+#define MAP_ANONYMOUS 0x20
+
+#define SIGHUP   1
+#define SIGINT   2
+#define SIGQUIT  3
+#define SIGILL   4
+#define SIGTRAP  5
+#define SIGABRT  6
+#define SIGBUS   7
+#define SIGFPE   8
+#define SIGKILL  9
+#define SIGUSR1 10
+#define SIGSEGV 11
+#define SIGUSR2 12
+#define SIGPIPE 13
+#define SIGALRM 14
+#define SIGTERM 15
+#define SIGCHLD 17
+#define SIGCONT 18
+#define SIGSTOP 19
+#define NSIG    32
+
+#define SIG_BLOCK   0
+#define SIG_UNBLOCK 1
+#define SIG_SETMASK 2
 
 #define SEEK_SET 0
 #define SEEK_CUR 1

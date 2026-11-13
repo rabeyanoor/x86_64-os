@@ -1,3 +1,5 @@
+#include <process/signal.h>
+#include <mm/mmap.h>
 #include <process/process.h>
 #include <process/scheduler.h>
 #include <process/elf.h>
@@ -23,7 +25,7 @@ struct process *process_current(void) {
 }
 
 int thread_killed(struct thread *t) {
-    return t && t->proc && t->proc->killed;
+    return t && t->proc && (t->proc->killed || (t->proc->sig_pending & ~t->proc->sig_mask));
 }
 
 struct process *process_find(int pid) {
@@ -274,6 +276,8 @@ int process_execve(struct syscall_frame *f, const char *path, int argc, const ch
     vmm_switch(p->pml4);
     irq_restore(flags);
     vmm_free_space(old);
+    p->nvmas = 0;
+    signal_exec(p);
     set_name(p, path);
     memcpy(thread_current()->name, p->name, sizeof p->name);
     p->heap_start = p->brk = (img.top + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
@@ -310,6 +314,8 @@ int process_fork(struct syscall_frame *f) {
         return -ENOMEM;
     }
     *p->fork_frame = *f;
+    mm_fork(parent, p);
+    signal_fork(parent, p);
     strcpy(p->name, parent->name);
     strcpy(p->cwd, parent->cwd);
     p->heap_start = parent->heap_start;
@@ -417,6 +423,9 @@ void process_exit(int code) {
     struct process *init = process_find(1);
     if (init && init != p && process_find(p->ppid) == 0)
         p->ppid = 1;
+    struct process *notify = process_find(p->ppid);
+    if (notify && notify != p)
+        signal_send(notify, SIGCHLD);
     thread_current()->proc = 0;
     vmm_switch(vmm_kernel_pml4());
     vmm_free_space(p->pml4);
@@ -468,23 +477,7 @@ int process_count(void) {
 }
 
 int process_kill(int pid, uint32_t uid) {
-    uint64_t flags = irq_save();
-    struct process *p = process_find(pid);
-    int r = -ESRCH;
-    if (p && !p->exited) {
-        if (uid != UID_ROOT && p->uid != uid) {
-            r = -EPERM;
-        } else if (pid == 1) {
-            r = -EPERM;
-        } else {
-            p->killed = 1;
-            if (p->thread)
-                thread_wake(p->thread);
-            r = 0;
-        }
-    }
-    irq_restore(flags);
-    return r;
+    return signal_kill(pid, SIGKILL, uid);
 }
 
 int process_set_priority(int pid, int priority, uint32_t uid) {

@@ -1,3 +1,4 @@
+#include <process/signal.h>
 #include <kernel/syscall.h>
 #include <kernel/boot_info.h>
 #include <process/process.h>
@@ -7,6 +8,7 @@
 #include <mm/pmm.h>
 #include <mm/vmm.h>
 #include <mm/heap.h>
+#include <mm/mmap.h>
 #include <mm/page_fault.h>
 #include <drivers/timer.h>
 #include <arch/power.h>
@@ -79,7 +81,10 @@ static int64_t sys_write(struct syscall_frame *f) {
         return -EBADF;
     if (!user_check(f->rsi, f->rdx, 0))
         return -EFAULT;
-    return vfs_write(file, (const void *)f->rsi, f->rdx);
+    int64_t r = vfs_write(file, (const void *)f->rsi, f->rdx);
+    if (r == -EPIPE)
+        signal_send(cur(), SIGPIPE);
+    return r;
 }
 
 static int64_t sys_open(struct syscall_frame *f) {
@@ -172,6 +177,30 @@ static int64_t sys_pipe(struct syscall_frame *f) {
         return -EFAULT;
     }
     return 0;
+}
+
+static int64_t sys_mmap(struct syscall_frame *f) {
+    return mm_map(cur(), f->rdi, f->rsi, (int)f->rdx, (int)f->r10);
+}
+
+static int64_t sys_munmap(struct syscall_frame *f) {
+    return mm_unmap(cur(), f->rdi, f->rsi);
+}
+
+static int64_t sys_mprotect(struct syscall_frame *f) {
+    return mm_protect(cur(), f->rdi, f->rsi, (int)f->rdx);
+}
+
+static int64_t sys_sigaction(struct syscall_frame *f) {
+    return signal_action((int)f->rdi, f->rsi, f->rdx);
+}
+
+static int64_t sys_sigprocmask(struct syscall_frame *f) {
+    return signal_mask((int)f->rdi, (uint32_t)f->rsi);
+}
+
+static int64_t sys_sigreturn(struct syscall_frame *f) {
+    signal_return(f);
 }
 
 static int64_t sys_exit(struct syscall_frame *f) {
@@ -305,8 +334,15 @@ static int64_t sys_mounts(struct syscall_frame *f) {
 }
 
 static int64_t sys_sleep(struct syscall_frame *f) {
-    sleep(f->rdi);
-    return 0;
+    uint64_t end = uptime_ms() + f->rdi;
+    for (;;) {
+        uint64_t now = uptime_ms();
+        if (now >= end)
+            return 0;
+        if (thread_killed(thread_current()))
+            return -EINTR;
+        sleep(end - now);
+    }
 }
 
 static int64_t sys_getpid(struct syscall_frame *f) {
@@ -335,7 +371,7 @@ static int64_t sys_sbrk(struct syscall_frame *f) {
     struct process *p = cur();
     int64_t inc = (int64_t)f->rdi;
     uint64_t old = p->brk;
-    if (inc < 0 || inc > 256L * 1024 * 1024 || old + inc > STACK_TOP - STACK_MAX)
+    if (inc < 0 || inc > 256L * 1024 * 1024 || old + inc > MMAP_BASE)
         return -ENOMEM;
     if ((uint64_t)inc > pmm_free_pages() * PAGE_SIZE)
         return -ENOMEM;
@@ -400,7 +436,7 @@ static int64_t sys_ps(struct syscall_frame *f) {
 }
 
 static int64_t sys_kill(struct syscall_frame *f) {
-    return process_kill((int)f->rdi, cur()->uid);
+    return signal_kill((int)f->rdi, (int)f->rsi, cur()->uid);
 }
 
 static int64_t sys_setpriority(struct syscall_frame *f) {
@@ -617,6 +653,8 @@ static int64_t sys_accept(struct syscall_frame *f) {
 const syscall_fn syscall_table[SYS_COUNT] = {
     [SYS_LISTEN] = sys_listen, [SYS_ACCEPT] = sys_accept,
     [SYS_DUP] = sys_dup, [SYS_DUP2] = sys_dup2, [SYS_LSEEK] = sys_lseek, [SYS_PIPE] = sys_pipe,
+    [SYS_SIGACTION] = sys_sigaction, [SYS_SIGPROCMASK] = sys_sigprocmask, [SYS_SIGRETURN] = sys_sigreturn,
+    [SYS_MMAP] = sys_mmap, [SYS_MUNMAP] = sys_munmap, [SYS_MPROTECT] = sys_mprotect,
     [SYS_SETFG] = sys_setfg,
     [SYS_USBINFO] = sys_usbinfo,
     [SYS_MUTEX_CREATE] = sys_mutex_create, [SYS_MUTEX_LOCK] = sys_mutex_lock,

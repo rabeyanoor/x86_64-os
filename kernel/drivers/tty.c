@@ -1,3 +1,4 @@
+#include <process/signal.h>
 #include <drivers/tty.h>
 #include <drivers/serial.h>
 #include <gui/console.h>
@@ -50,7 +51,7 @@ void tty_input(char c) {
         line_len = 0;
         for (int i = 0; i < foreground_count; i++)
             if (foreground[i] > 1)
-                process_kill(foreground[i], UID_ROOT);
+                signal_kill(foreground[i], SIGINT, UID_ROOT);
         return;
     }
     if (c != '\n' && (c < ' ' || c > '~'))

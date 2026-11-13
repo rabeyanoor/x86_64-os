@@ -55,9 +55,11 @@ static void test_pipe_fork(void) {
 
 static void test_broken_pipe(void) {
     int p[2];
+    signal(SIGPIPE, SIG_IGN);
     pipe(p);
     close(p[0]);
     int r = write(p[1], "x", 1);
+    signal(SIGPIPE, SIG_DFL);
     result("writing to a pipe with no reader gives EPIPE", r < 0 && errno == EPIPE);
     close(p[1]);
 }

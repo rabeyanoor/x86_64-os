@@ -1,6 +1,7 @@
 #include <mm/page_fault.h>
 #include <mm/vmm.h>
 #include <mm/pmm.h>
+#include <mm/mmap.h>
 #include <process/process.h>
 #include <arch/io.h>
 #include <lib/string.h>
@@ -16,12 +17,21 @@ static int lazy_region(struct process *p, uint64_t page) {
 
 int page_fault_populate(struct process *p, uint64_t addr) {
     uint64_t page = addr & ~(PAGE_SIZE - 1);
-    if (!p || !lazy_region(p, page) || vmm_translate(p->pml4, page))
+    if (!p || page >= USER_TOP || vmm_translate(p->pml4, page))
         return 0;
+    uint64_t flags = PTE_USER | PTE_WRITE | PTE_NX;
+    struct vma *v = mm_find(p, page);
+    if (v) {
+        if (v->prot == PROT_NONE)
+            return 0;
+        flags = mm_page_flags(v);
+    } else if (!lazy_region(p, page)) {
+        return 0;
+    }
     uint64_t phys = pmm_alloc();
     if (!phys)
         return 0;
-    if (!vmm_map_in(p->pml4, page, phys, PTE_USER | PTE_WRITE | PTE_NX)) {
+    if (!vmm_map_in(p->pml4, page, phys, flags)) {
         pmm_free(phys);
         return 0;
     }
@@ -33,6 +43,9 @@ static uint64_t cow_copies;
 
 int page_fault_cow(struct process *p, uint64_t addr) {
     if (!p || addr >= USER_TOP)
+        return 0;
+    struct vma *v = mm_find(p, addr);
+    if (v && !(v->prot & PROT_WRITE))
         return 0;
     uint64_t page = addr & ~(PAGE_SIZE - 1);
     uint64_t flags = irq_save();
