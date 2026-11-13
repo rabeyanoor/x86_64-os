@@ -24,6 +24,31 @@ def run():
             check("security: " + name, re.search(r"PASS  " + re.escape(name), out), out)
         out = m.output("hello a b")
         check("syscall: exec passes argv and malloc works", "argv[2] = b" in out and "malloc works" in out, out)
+        out = m.output("fdtest", 60)
+        for name in ["pipe passes data and reports end of file", "pipe between processes moves 100 KB",
+                     "writing to a pipe with no reader gives EPIPE", "dup shares the file position",
+                     "dup2 redirects standard output", "dup2 rejects a bad descriptor",
+                     "lseek moves within a file (SET, CUR, END)", "lseek on a pipe gives ESPIPE",
+                     "pipe fails cleanly when the descriptor table is full"]:
+            check("fd: " + name, re.search(r"PASS  " + re.escape(name), out), out)
+        m.output("echo hello world > /tmp/sh.txt")
+        m.output("echo second line >> /tmp/sh.txt")
+        out = m.output("cat /tmp/sh.txt")
+        check("shell: > writes and >> appends", re.search(r"hello world\s+second line", out), out)
+        out = m.output("wc < /tmp/sh.txt")
+        check("shell: < reads a file as input", re.search(r"\b2\s+4\s+24\b", out), out)
+        out = m.output("ls /bin | grep test | wc -l")
+        n = re.search(r"^\s*(\d+)\s*$", out, re.M)
+        check("shell: a three-stage pipeline gives the right count", n and int(n.group(1)) >= 5, out)
+        out = m.output("cat /tmp/sh.txt | grep -n second")
+        check("shell: grep finds a line in piped text", "2:second line" in out, out)
+        out = m.output("help | grep -c Pipes")
+        check("shell: built-in commands work in a pipeline", re.search(r"^1\s*$", out, re.M), out)
+        out = m.output("nosuch | wc")
+        check("shell: a missing program in a pipeline is reported", "nosuch: command not found" in out, out)
+        out = m.output("ls |")
+        check("shell: a pipe with no command is a syntax error", "syntax error" in out, out)
+        m.output("rm /tmp/sh.txt")
         out = m.output("forktest")
         check("syscall: fork copies memory and wait returns exit codes", "forktest: ok" in out, out)
         m.output("fpu 2 &")
