@@ -26,7 +26,6 @@ static struct idt_entry idt[256];
 #define IRQ_SHARED 4
 
 static irq_handler_t irq_handlers[16][IRQ_SHARED];
-static uint64_t irq_counts[16];
 extern const uint64_t isr_table[256];
 
 static const char *exception_names[32] = {
@@ -69,10 +68,6 @@ int irq_register(uint8_t irq, irq_handler_t handler) {
         }
     }
     return -1;
-}
-
-uint64_t irq_count(uint8_t irq) {
-    return irq < 16 ? irq_counts[irq] : 0;
 }
 
 static void exception(struct regs *r) {
@@ -118,7 +113,6 @@ void interrupt_dispatch(struct regs *r) {
         if (pic_is_spurious(irq))
             return;
         pic_eoi(irq);
-        irq_counts[irq]++;
         for (int i = 0; i < IRQ_SHARED && irq_handlers[irq][i]; i++)
             irq_handlers[irq][i](r);
         if ((r->cs & 3) && process_current() && process_current()->killed)

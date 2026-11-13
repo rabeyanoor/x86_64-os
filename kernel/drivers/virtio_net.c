@@ -112,10 +112,6 @@ int virtio_net_wait(void) {
     return 1;
 }
 
-uint64_t virtio_net_interrupts(void) {
-    return irq.count;
-}
-
 int virtio_net_poll(void *frame, uint64_t max) {
     if (!ready)
         return 0;

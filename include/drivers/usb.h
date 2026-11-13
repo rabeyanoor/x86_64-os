@@ -20,5 +20,4 @@ struct usb_device {
 };
 
 int usb_init(void);
-int usb_device_count(void);
 const struct usb_device *usb_get(int index);

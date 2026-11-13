@@ -42,7 +42,6 @@ void wm_key(int key);
 void wm_lock(void);
 void wm_unlock(void);
 void wm_dirty(void);
-void wm_screen(int *w, int *h);
 int wm_window_count(void);
 struct window *wm_window(int index);
 struct window *wm_focus(void);

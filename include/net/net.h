@@ -32,7 +32,6 @@ int virtio_net_init(void);
 int virtio_net_send(const void *frame, uint64_t len);
 int virtio_net_poll(void *frame, uint64_t max);
 int virtio_net_wait(void);
-uint64_t virtio_net_interrupts(void);
 
 void net_init(void);
 uint16_t net_checksum(const void *data, uint64_t len, uint32_t initial);

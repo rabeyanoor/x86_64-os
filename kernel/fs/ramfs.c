@@ -153,16 +153,6 @@ int ramfs_put(void *v, const char *path, const void *data, uint64_t size, uint32
     return r;
 }
 
-int ramfs_chown(void *v, const char *path, uint32_t uid) {
-    struct ramfs *fs = v;
-    mutex_lock(&fs->lock);
-    struct rnode *n = walk(fs, path, 0, 0);
-    if (n)
-        n->uid = uid;
-    mutex_unlock(&fs->lock);
-    return n ? 0 : -ENOENT;
-}
-
 struct ramfile {
     struct ramfs *fs;
     struct rnode *node;

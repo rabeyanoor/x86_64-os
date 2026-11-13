@@ -385,10 +385,6 @@ int usb_init(void) {
     return 0;
 }
 
-int usb_device_count(void) {
-    return device_count;
-}
-
 const struct usb_device *usb_get(int index) {
     return index >= 0 && index < device_count ? &devices[index] : 0;
 }

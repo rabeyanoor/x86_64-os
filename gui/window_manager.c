@@ -39,11 +39,6 @@ void wm_lock(void) { mutex_lock(&lock); }
 void wm_unlock(void) { mutex_unlock(&lock); }
 void wm_dirty(void) { dirty = 1; }
 
-void wm_screen(int *w, int *h) {
-    *w = back.w;
-    *h = back.h;
-}
-
 int wm_window_count(void) { return window_count; }
 struct window *wm_window(int i) { return i >= 0 && i < window_count ? all[i] : 0; }
 struct window *wm_focus(void) { return focus; }

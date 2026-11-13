@@ -31,25 +31,12 @@ void app_register_program(const char *name, const char *icon, const char *path) 
         a->program = path;
 }
 
-void app_register_action(const char *name, const char *icon, void (*action)(void)) {
-    struct app *a = add(name, icon);
-    if (a)
-        a->action = action;
-}
-
 int app_count(void) {
     return count;
 }
 
 const struct app *app_get(int index) {
     return index >= 0 && index < count ? &apps[index] : 0;
-}
-
-int app_find(const char *name) {
-    for (int i = 0; i < count; i++)
-        if (strcmp(apps[i].name, name) == 0)
-            return i;
-    return -1;
 }
 
 void app_launch(int index) {

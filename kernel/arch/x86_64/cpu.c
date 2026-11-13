@@ -39,10 +39,6 @@ void fpu_free_state(void *state) {
     kfree(s - s[-1]);
 }
 
-void fpu_copy_current(void *state) {
-    fpu_save(state);
-}
-
 static void cpuid(uint32_t leaf, uint32_t sub, uint32_t r[4]) {
     asm volatile ("cpuid" : "=a"(r[0]), "=b"(r[1]), "=c"(r[2]), "=d"(r[3]) : "a"(leaf), "c"(sub));
 }
@@ -69,10 +65,6 @@ void cpu_brand(char *out, int size) {
 }
 
 static int smep;
-
-int cpu_has_smep(void) {
-    return smep;
-}
 
 void cpu_init(void) {
     uint64_t cr0, cr4;

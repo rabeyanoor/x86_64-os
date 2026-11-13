@@ -19,11 +19,6 @@ void console_init(uint32_t fg, uint32_t bg) {
     fb_fill_rect(0, 0, fb.width, fb.height, bg);
 }
 
-void console_set_color(uint32_t fg, uint32_t bg) {
-    fg_color = fg;
-    bg_color = bg;
-}
-
 void console_draw_char(int64_t x, int64_t y, char c, uint32_t fg, uint32_t bg) {
     unsigned char ch = (unsigned char)c;
     if (ch < 32 || ch > 126)

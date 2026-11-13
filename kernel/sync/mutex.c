@@ -68,10 +68,6 @@ int mutex_lock_interruptible(mutex_t *m) {
     return 0;
 }
 
-int deadlocks_detected(void) {
-    return deadlocks;
-}
-
 int mutex_trylock(mutex_t *m) {
     uint64_t flags = irq_save();
     int ok = !m->locked;
