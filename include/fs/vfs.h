@@ -34,6 +34,7 @@ struct fs_ops {
     int (*mkdir)(struct vfs_mount *m, const char *path, uint32_t uid);
     int (*unlink)(struct vfs_mount *m, const char *path);
     int (*chmod)(struct vfs_mount *m, const char *path, uint32_t mode);
+    int (*chown)(struct vfs_mount *m, const char *path, uint32_t owner);
     void (*unmount)(struct vfs_mount *m);
     uint64_t (*used_bytes)(struct vfs_mount *m);
 };
@@ -63,6 +64,7 @@ int vfs_readdir(const char *path, uint64_t index, struct dirent *out);
 int vfs_mkdir(const char *path, uint32_t uid);
 int vfs_unlink(const char *path, uint32_t uid);
 int vfs_chmod(const char *path, uint32_t mode, uint32_t uid);
+int vfs_chown(const char *path, uint32_t owner, uint32_t uid);
 int vfs_access(const char *path, uint32_t uid, int want);
 
 int vfs_mount(const char *source, const char *target, const char *type);

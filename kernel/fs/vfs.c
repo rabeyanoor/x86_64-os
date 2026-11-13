@@ -225,6 +225,18 @@ int vfs_unlink(const char *path, uint32_t uid) {
     return m ? m->ops->unlink(m, rel) : -ENOENT;
 }
 
+int vfs_chown(const char *path, uint32_t owner, uint32_t uid) {
+    if (uid != UID_ROOT)
+        return -EPERM;
+    const char *rel;
+    struct vfs_mount *m = find_mount(path, &rel);
+    if (!m)
+        return -ENOENT;
+    if (!m->ops->chown)
+        return -EPERM;
+    return m->ops->chown(m, rel, owner);
+}
+
 int vfs_chmod(const char *path, uint32_t mode, uint32_t uid) {
     struct dirent st;
     int r = vfs_stat(path, &st);
@@ -343,7 +355,7 @@ void vfs_init(const void *initrd, uint64_t size) {
         { "/bin", 0755, UID_ROOT }, { "/boot", 0755, UID_ROOT }, { "/dev", 0755, UID_ROOT },
         { "/etc", 0755, UID_ROOT }, { "/home", 0755, UID_ROOT }, { "/home/user", 0755, UID_USER },
         { "/home/user/documents", 0755, UID_USER }, { "/tmp", 0777, UID_ROOT },
-        { "/disk", 0777, UID_ROOT }, { "/usr", 0755, UID_ROOT }, { "/usr/local", 0755, UID_USER },
+        { "/disk", 0777, UID_ROOT }, { "/root", 0700, UID_ROOT }, { "/usr", 0755, UID_ROOT }, { "/usr/local", 0755, UID_USER },
         { "/usr/local/bin", 0755, UID_USER }, { "/var", 0755, UID_ROOT },
     };
     for (unsigned i = 0; i < sizeof dirs / sizeof *dirs; i++)
@@ -366,6 +378,11 @@ void vfs_init(const void *initrd, uint64_t size) {
         if (ramfs_put(root, path, e->data, e->size, mode, UID_ROOT) == 0)
             files++;
     }
+    static const struct { const char *path; uint32_t mode; } special[] = {
+        { "/etc/shadow", 0600 }, { "/bin/su", 04755 }, { "/bin/passwd", 04755 },
+    };
+    for (unsigned i = 0; i < sizeof special / sizeof *special; i++)
+        ramfs_ops.chmod(&mounts[0], special[i].path, special[i].mode);
     vfs_mount("tmpfs", "/tmp", "tmpfs");
     kprintf("[OK] Filesystem: VFS, ramfs root with %d files, tmpfs at /tmp\n", files);
 }

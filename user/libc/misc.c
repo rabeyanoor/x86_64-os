@@ -44,10 +44,6 @@ const char *state_name(int state) {
     return state >= 0 && state <= PROC_STOPPED ? names[state] : "?";
 }
 
-const char *user_name(int uid) {
-    return uid == UID_ROOT ? "root" : uid == UID_USER ? "user" : "?";
-}
-
 void format_time(uint32_t t, char *out, int size) {
     static const int mdays[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
     uint32_t days = t / 86400, secs = t % 86400;

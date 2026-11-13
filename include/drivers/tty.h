@@ -5,6 +5,7 @@
 void tty_init(void);
 struct process;
 int tty_getpgrp(void);
+void tty_set_echo(int on);
 int tty_setpgrp(int pgid);
 void tty_session_exit(struct process *p);
 void tty_input(char c);

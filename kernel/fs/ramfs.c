@@ -337,7 +337,19 @@ static int r_chmod(struct vfs_mount *m, const char *path, uint32_t mode) {
     mutex_lock(&fs->lock);
     struct rnode *n = walk(fs, path, 0, 0);
     if (n)
-        n->mode = mode & 0777;
+        n->mode = mode & 07777;
+    mutex_unlock(&fs->lock);
+    return n ? 0 : -ENOENT;
+}
+
+static int r_chown(struct vfs_mount *m, const char *path, uint32_t owner) {
+    struct ramfs *fs = m->fs;
+    mutex_lock(&fs->lock);
+    struct rnode *n = walk(fs, path, 0, 0);
+    if (n) {
+        n->uid = owner;
+        n->mode &= 0777;
+    }
     mutex_unlock(&fs->lock);
     return n ? 0 : -ENOENT;
 }
@@ -364,5 +376,5 @@ static uint64_t r_used(struct vfs_mount *m) {
 
 const struct fs_ops ramfs_ops = {
     .open = r_open, .stat = r_stat, .readdir = r_readdir, .mkdir = r_mkdir,
-    .unlink = r_unlink, .chmod = r_chmod, .unmount = r_unmount, .used_bytes = r_used,
+    .unlink = r_unlink, .chmod = r_chmod, .chown = r_chown, .unmount = r_unmount, .used_bytes = r_used,
 };

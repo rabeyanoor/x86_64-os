@@ -357,13 +357,34 @@ static int64_t sys_getppid(struct syscall_frame *f) {
 
 static int64_t sys_getuid(struct syscall_frame *f) {
     (void)f;
-    return cur()->uid;
+    return cur()->ruid;
 }
 
 static int64_t sys_setuid(struct syscall_frame *f) {
-    if (cur()->uid != UID_ROOT && f->rdi != cur()->uid)
+    struct process *p = cur();
+    uint32_t uid = (uint32_t)f->rdi;
+    if (p->uid == UID_ROOT)
+        p->uid = p->ruid = uid;
+    else if (uid == p->ruid)
+        p->uid = uid;
+    else
         return -EPERM;
-    cur()->uid = (uint32_t)f->rdi;
+    return 0;
+}
+
+static int64_t sys_geteuid(struct syscall_frame *f) {
+    (void)f;
+    return cur()->uid;
+}
+
+static int64_t sys_chown(struct syscall_frame *f) {
+    char path[PATH_MAX];
+    int r = user_path(f->rdi, path);
+    return r ? r : vfs_chown(path, (uint32_t)f->rsi, cur()->uid);
+}
+
+static int64_t sys_ttyecho(struct syscall_frame *f) {
+    tty_set_echo((int)f->rdi);
     return 0;
 }
 
@@ -764,6 +785,7 @@ const syscall_fn syscall_table[SYS_COUNT] = {
     [SYS_SIGACTION] = sys_sigaction, [SYS_SIGPROCMASK] = sys_sigprocmask, [SYS_SIGRETURN] = sys_sigreturn, [SYS_POLL] = sys_poll,
     [SYS_MMAP] = sys_mmap, [SYS_MUNMAP] = sys_munmap, [SYS_MPROTECT] = sys_mprotect,
     [SYS_TCSETPGRP] = sys_tcsetpgrp, [SYS_TCGETPGRP] = sys_tcgetpgrp, [SYS_SETPGID] = sys_setpgid,
+    [SYS_GETEUID] = sys_geteuid, [SYS_CHOWN] = sys_chown, [SYS_TTYECHO] = sys_ttyecho,
     [SYS_GETPGID] = sys_getpgid, [SYS_SETSID] = sys_setsid, [SYS_GETSID] = sys_getsid,
     [SYS_USBINFO] = sys_usbinfo,
     [SYS_MUTEX_CREATE] = sys_mutex_create, [SYS_MUTEX_LOCK] = sys_mutex_lock,

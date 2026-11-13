@@ -38,6 +38,7 @@ struct process {
     int cont_report;
     int priority;
     uint32_t uid;
+    uint32_t ruid;
     volatile int killed;
     char cwd[PATH_MAX];
     char name[32];

@@ -41,6 +41,9 @@ int sleep_ms(uint64_t ms);
 int getpid(void);
 int getppid(void);
 int getuid(void);
+int geteuid(void);
+int chown(const char *path, int uid);
+int ttyecho(int on);
 int setuid(int uid);
 void *sbrk(int64_t inc);
 uint64_t uptime_ms(void);
@@ -100,6 +103,34 @@ const char *strerror(int err);
 void perror(const char *what);
 const char *state_name(int state);
 const char *user_name(int uid);
+
+#define NAME_MAX_LEN 32
+#define PASSWORD_MAX 128
+#define HASH_MAX 96
+enum { PW_EMPTY, PW_LOCKED, PW_SET };
+
+struct passwd {
+    char name[NAME_MAX_LEN];
+    int uid, gid;
+    char gecos[64];
+    char home[64];
+    char shell[64];
+};
+
+void sha256(const void *data, uint64_t len, uint8_t out[32]);
+void hash_password(const char *pass, char *out);
+int getpwnam(const char *name, struct passwd *out);
+int getpwuid(int uid, struct passwd *out);
+int next_free_uid(void);
+int password_state(const char *name);
+int check_password(const char *name, const char *pass);
+int set_password_hash(const char *name, const char *hash);
+int add_user_entry(const struct passwd *pw);
+int in_group(const char *user, const char *group);
+int add_to_group(const char *user, const char *group);
+int valid_user_name(const char *name);
+int read_password(const char *prompt, char *buf, int size);
+int start_session(const struct passwd *pw);
 void format_time(uint32_t t, char *out, int size);
 
 size_t strlen(const char *s);

@@ -113,6 +113,9 @@ int setpgid(int pid, int pgid) { return sys(SYS_SETPGID, pid, pgid, 0); }
 int getpgid(int pid) { return sys(SYS_GETPGID, pid, 0, 0); }
 int getpgrp(void) { return getpgid(0); }
 int setsid(void) { return sys(SYS_SETSID, 0, 0, 0); }
+int geteuid(void) { return sys(SYS_GETEUID, 0, 0, 0); }
+int chown(const char *path, int uid) { return sys(SYS_CHOWN, (uint64_t)path, uid, 0); }
+int ttyecho(int on) { return sys(SYS_TTYECHO, on, 0, 0); }
 int getsid(int pid) { return sys(SYS_GETSID, pid, 0, 0); }
 int tcsetpgrp(int fd, int pgid) { return sys(SYS_TCSETPGRP, fd, pgid, 0); }
 int tcgetpgrp(int fd) { return sys(SYS_TCGETPGRP, fd, 0, 0); }

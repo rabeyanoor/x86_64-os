@@ -91,6 +91,7 @@ static int setup_stack(uint64_t *pml4, int argc, const char *const *argv, uint64
 struct image {
     uint64_t *pml4;
     uint64_t entry, top, rsp, argv;
+    int64_t owner;
 };
 
 static int load_image(const char *path, int argc, const char *const *argv, struct image *img) {
@@ -102,6 +103,7 @@ static int load_image(const char *path, int argc, const char *const *argv, struc
     struct process *cur = process_current();
     if (cur && cur->uid != UID_ROOT && vfs_access(path, cur->uid, 1))
         return -EACCES;
+    img->owner = (st.mode & 04000) ? (int64_t)st.uid : -1;
     struct file *f = vfs_open(path, O_READ);
     uint8_t *data = kmalloc(st.size);
     int r = 0;
@@ -251,6 +253,9 @@ int process_spawn_as(const char *path, int argc, const char *const *argv, int ui
     p->heap_start = p->brk = (img.top + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
     p->ppid = parent ? parent->pid : 0;
     p->uid = uid >= 0 ? (uint32_t)uid : parent ? parent->uid : UID_ROOT;
+    p->ruid = uid >= 0 ? (uint32_t)uid : parent ? parent->ruid : UID_ROOT;
+    if (img.owner >= 0)
+        p->uid = (uint32_t)img.owner;
     p->priority = parent ? parent->priority : 3;
     strcpy(p->cwd, cwd ? cwd : parent ? parent->cwd : "/");
     p->entry = img.entry;
@@ -289,6 +294,8 @@ int process_execve(struct syscall_frame *f, const char *path, int argc, const ch
     vmm_free_space(old);
     p->nvmas = 0;
     signal_exec(p);
+    if (img.owner >= 0)
+        p->uid = (uint32_t)img.owner;
     set_name(p, path);
     memcpy(thread_current()->name, p->name, sizeof p->name);
     p->heap_start = p->brk = (img.top + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
@@ -333,6 +340,7 @@ int process_fork(struct syscall_frame *f) {
     p->brk = parent->brk;
     p->ppid = parent->pid;
     p->uid = parent->uid;
+    p->ruid = parent->ruid;
     p->priority = parent->priority;
     for (int i = 0; i < MAX_FDS; i++)
         p->fds[i] = vfs_dup(parent->fds[i]);

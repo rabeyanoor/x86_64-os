@@ -18,6 +18,7 @@ static uint64_t head, tail;
 static semaphore_t lines;
 static mutex_t read_lock;
 static int fg_pgrp;
+static int echo_on = 1;
 static int session;
 
 void tty_init(void) {
@@ -25,6 +26,8 @@ void tty_init(void) {
 }
 
 static void echo(char c) {
+    if (!echo_on && c != '\n')
+        return;
     uint64_t flags = irq_save();
     cursor_hide();
     console_putc(c);
@@ -73,6 +76,10 @@ static int session_alive(void) {
     return leader && !leader->exited;
 }
 
+void tty_set_echo(int on) {
+    echo_on = on != 0;
+}
+
 int tty_getpgrp(void) {
     return session_alive() ? fg_pgrp : 0;
 }
@@ -95,8 +102,10 @@ int tty_setpgrp(int pgid) {
         signal_group(p->pgid, SIGTTOU, UID_ROOT);
         r = -EINTR;
     }
-    if (!r)
+    if (!r) {
         fg_pgrp = pgid;
+        echo_on = 1;
+    }
     irq_restore(flags);
     return r;
 }

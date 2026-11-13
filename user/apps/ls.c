@@ -6,6 +6,8 @@ static void mode_string(const struct dirent *d, char *out) {
     uint32_t bits[9] = { 0400, 0200, 0100, 040, 020, 010, 04, 02, 01 };
     for (int i = 0; i < 9; i++)
         out[1 + i] = d->mode & bits[i] ? rwx[i] : '-';
+    if (d->mode & 04000)
+        out[3] = out[3] == 'x' ? 's' : 'S';
     out[10] = 0;
 }
 

@@ -142,7 +142,11 @@ static void help(void) {
     puts("  mount       List or mount file systems");
     puts("  umount      Unmount a file system");
     puts("  df          Show RAM and disk usage");
-    puts("  whoami      Show the current user");
+    puts("  whoami id   Show the current user");
+    puts("  su          Become another user: su (root), su <user>");
+    puts("  passwd      Change a password: passwd, passwd <user>");
+    puts("  useradd     Add a user (as root): useradd [-a] <name>");
+    puts("  login       Log in as another user (as root)");
     puts("  pkg         Package manager: pkg list | install | remove | info");
     puts("  sleep       Wait: sleep <seconds> (add & to run in background)");
     puts("  reboot      Restart system");
