@@ -263,6 +263,12 @@ static void close_window(struct window *w) {
     wm_hide(w);
 }
 
+void wm_mouse_at(uint16_t x, uint16_t y, uint8_t buttons) {
+    int tx = (int)((uint32_t)x * (uint32_t)(back.w - 1) / 65535);
+    int ty = (int)((uint32_t)y * (uint32_t)(back.h - 1) / 65535);
+    wm_mouse(tx - mx, ty - my, buttons);
+}
+
 void wm_mouse(int dx, int dy, uint8_t buttons) {
     wm_lock();
     mx += dx;

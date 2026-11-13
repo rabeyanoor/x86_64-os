@@ -38,6 +38,7 @@ void wm_hide(struct window *win);
 void wm_toggle(struct window *win);
 void wm_destroy(struct window *win);
 void wm_mouse(int dx, int dy, uint8_t buttons);
+void wm_mouse_at(uint16_t x, uint16_t y, uint8_t buttons);
 void wm_key(int key);
 void wm_lock(void);
 void wm_unlock(void);

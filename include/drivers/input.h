@@ -22,6 +22,8 @@ struct input_event {
     bool pressed;
     int16_t dx, dy;
     uint8_t buttons;
+    uint8_t absolute;
+    uint16_t x, y;
 };
 
 void input_push(const struct input_event *ev);

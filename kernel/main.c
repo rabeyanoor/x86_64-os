@@ -194,7 +194,9 @@ void kmain(void) {
         struct input_event ev;
         while (input_pop(&ev)) {
             if (ev.type == INPUT_MOUSE) {
-                if (gui)
+                if (gui && ev.absolute)
+                    wm_mouse_at(ev.x, ev.y, ev.buttons);
+                else if (gui)
                     wm_mouse(ev.dx, ev.dy, ev.buttons);
             } else if (ev.pressed) {
                 if (ev.key == KEY_F1) {
