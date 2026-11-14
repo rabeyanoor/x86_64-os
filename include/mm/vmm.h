@@ -15,8 +15,6 @@
 
 void vmm_init(void);
 bool vmm_map(uint64_t virt, uint64_t phys, uint64_t flags);
-uint64_t vmm_unmap(uint64_t virt);
-uint64_t vmm_virt_to_phys(uint64_t virt);
 uint64_t *vmm_kernel_pml4(void);
 
 uint64_t *vmm_new_space(void);

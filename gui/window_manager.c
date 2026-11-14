@@ -180,12 +180,6 @@ static void destroy_locked(struct window *w) {
     dirty = 1;
 }
 
-void wm_destroy(struct window *w) {
-    wm_lock();
-    destroy_locked(w);
-    wm_unlock();
-}
-
 static void draw_cursor(void) {
     for (int y = 0; y < 16; y++)
         for (int x = 0; x < 11; x++) {

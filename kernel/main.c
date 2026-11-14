@@ -24,7 +24,6 @@
 #include <mm/heap.h>
 #include <drivers/ps2.h>
 #include <drivers/input.h>
-#include <gui/cursor.h>
 #include <process/scheduler.h>
 #include <sync/sync.h>
 #include <process/process.h>

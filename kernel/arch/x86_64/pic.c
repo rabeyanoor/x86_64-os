@@ -25,11 +25,6 @@ void pic_eoi(uint8_t irq) {
     outb(PIC1_CMD, 0x20);
 }
 
-void pic_mask(uint8_t irq) {
-    uint16_t port = irq < 8 ? PIC1_DATA : PIC2_DATA;
-    outb(port, inb(port) | (1 << (irq & 7)));
-}
-
 void pic_unmask(uint8_t irq) {
     uint16_t port = irq < 8 ? PIC1_DATA : PIC2_DATA;
     outb(port, inb(port) & ~(1 << (irq & 7)));

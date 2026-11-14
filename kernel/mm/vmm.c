@@ -37,20 +37,3 @@ uint64_t *vmm_kernel_pml4(void) {
 bool vmm_map(uint64_t virt, uint64_t phys, uint64_t flags) {
     return vmm_map_in(kernel_pml4, virt, phys, flags);
 }
-
-uint64_t vmm_unmap(uint64_t virt) {
-    uint64_t f = spin_lock_irqsave(&vmm_lock);
-    uint64_t *pte = vmm_walk(kernel_pml4, virt, false, 0);
-    uint64_t phys = 0;
-    if (pte && (*pte & PTE_PRESENT)) {
-        phys = *pte & PTE_ADDR;
-        *pte = 0;
-    }
-    spin_unlock_irqrestore(&vmm_lock, f);
-    invlpg(virt);
-    return phys;
-}
-
-uint64_t vmm_virt_to_phys(uint64_t virt) {
-    return vmm_translate(kernel_pml4, virt);
-}

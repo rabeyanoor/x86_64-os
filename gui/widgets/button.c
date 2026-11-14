@@ -13,7 +13,3 @@ void widget_button(struct surface *s, int x, int y, int w, int h, const char *la
     int tw = 8 * (int)strlen(label);
     gfx_text(s, x + (w - tw) / 2, y + (h - 16) / 2, label, rgb(20, 25, 35));
 }
-
-void widget_label(struct surface *s, int x, int y, const char *text, uint32_t color) {
-    gfx_text(s, x, y, text, color);
-}

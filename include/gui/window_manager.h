@@ -36,7 +36,6 @@ struct window *wm_create(const char *title, int x, int y, int w, int h);
 void wm_show(struct window *win);
 void wm_hide(struct window *win);
 void wm_toggle(struct window *win);
-void wm_destroy(struct window *win);
 void wm_mouse(int dx, int dy, uint8_t buttons);
 void wm_mouse_at(uint16_t x, uint16_t y, uint8_t buttons);
 void wm_key(int key);

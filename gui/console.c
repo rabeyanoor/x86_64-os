@@ -1,7 +1,6 @@
 #include <gui/console.h>
 #include <drivers/framebuffer.h>
 #include <gui/font.h>
-#include <gui/cursor.h>
 #include <lib/string.h>
 
 static uint64_t cols, rows, cx, cy;
@@ -79,12 +78,5 @@ void console_putc(char c) {
     }
     if (cols == 0)
         return;
-    cursor_hide();
     put(c);
-    cursor_show();
-}
-
-void console_write(const char *s) {
-    while (*s)
-        console_putc(*s++);
 }

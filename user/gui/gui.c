@@ -82,13 +82,6 @@ void gui_button(struct canvas *c, int x, int y, int w, int h, const char *label,
     gui_text(c, x + (w - tw) / 2, y + (h - 16) / 2, label, RGB(20, 25, 35));
 }
 
-void gui_bar(struct canvas *c, int x, int y, int w, int h, uint64_t value, uint64_t max, uint32_t color) {
-    gui_fill(c, x, y, w, h, RGB(215, 220, 230));
-    int filled = max ? (int)(value * (uint64_t)w / max) : 0;
-    gui_fill(c, x, y, filled > w ? w : filled, h, color);
-    gui_frame(c, x, y, w, h, RGB(150, 160, 175));
-}
-
 void gui_graph(struct canvas *c, int x, int y, int w, int h, const uint8_t *samples, int count, uint32_t color) {
     gui_fill(c, x, y, w, h, RGB(20, 26, 36));
     for (int g = 1; g < 4; g++)

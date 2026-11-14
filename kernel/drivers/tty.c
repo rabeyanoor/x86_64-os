@@ -2,7 +2,6 @@
 #include <drivers/tty.h>
 #include <drivers/serial.h>
 #include <gui/console.h>
-#include <gui/cursor.h>
 #include <sync/sync.h>
 #include <arch/io.h>
 #include <process/process.h>
@@ -29,9 +28,7 @@ static void echo(char c) {
     if (!echo_on && c != '\n')
         return;
     uint64_t flags = irq_save();
-    cursor_hide();
     console_putc(c);
-    cursor_show();
     serial_putc(c);
     irq_restore(flags);
 }
@@ -184,12 +181,10 @@ int64_t tty_read(char *buf, uint64_t n) {
 
 int64_t tty_write(const char *buf, uint64_t n) {
     uint64_t flags = irq_save();
-    cursor_hide();
     for (uint64_t i = 0; i < n; i++) {
         console_putc(buf[i]);
         serial_putc(buf[i]);
     }
-    cursor_show();
     irq_restore(flags);
     return n;
 }

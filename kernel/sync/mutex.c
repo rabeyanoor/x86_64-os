@@ -68,17 +68,6 @@ int mutex_lock_interruptible(mutex_t *m) {
     return 0;
 }
 
-int mutex_trylock(mutex_t *m) {
-    uint64_t flags = irq_save();
-    int ok = !m->locked;
-    if (ok) {
-        m->locked = 1;
-        m->owner = thread_current();
-    }
-    irq_restore(flags);
-    return ok;
-}
-
 static void release(mutex_t *m) {
     m->locked = 0;
     m->owner = 0;
