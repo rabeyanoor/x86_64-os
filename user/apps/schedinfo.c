@@ -8,7 +8,7 @@ int main(void) {
     }
     uint64_t busy = s.total_ticks - s.idle_ticks;
     uint64_t util = s.total_ticks ? busy * 1000 / s.total_ticks : 0;
-    puts("MiniOS Scheduler\n");
+    puts("x86_64-os Scheduler\n");
     printf("Scheduler:          %s\n", s.policy_name);
     printf("Time Quantum:       %lu ms\n", s.quantum_ms);
     printf("Threads:            %lu\n", s.threads);

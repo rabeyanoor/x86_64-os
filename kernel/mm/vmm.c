@@ -20,7 +20,7 @@ void vmm_init(void) {
     }
     kprintf("[OK] Paging: 4-level, kernel PML4 at %lx\n", read_cr3() & PTE_ADDR);
     extern char _kernel_start[];
-    static const char probe[] = "MiniOS";
+    static const char probe[] = "x86_64-os";
     int code = vmm_kernel_writable((uint64_t)vmm_init);
     int data = vmm_kernel_writable((uint64_t)probe);
     if (code == 0 && data == 0)

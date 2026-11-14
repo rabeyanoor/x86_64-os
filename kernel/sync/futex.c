@@ -5,7 +5,7 @@
 #include <drivers/timer.h>
 #include <mm/vmm.h>
 #include <arch/io.h>
-#include <uapi/minios.h>
+#include <uapi/abi.h>
 
 struct waiter {
     struct thread *thread;

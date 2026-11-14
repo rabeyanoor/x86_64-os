@@ -1,7 +1,7 @@
 #pragma once
 
 #include <stdint.h>
-#include <uapi/minios.h>
+#include <uapi/abi.h>
 
 #define PATH_MAX 128
 #define MAX_MOUNTS 12

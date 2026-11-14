@@ -6,7 +6,7 @@ int main(void) {
         perror("meminfo");
         return 1;
     }
-    puts("MiniOS Memory Manager\n");
+    puts("x86_64-os Memory Manager\n");
     printf("Total RAM:      %lu MB\n", m.total_kb / 1024);
     printf("Kernel Memory:  %lu MB\n", m.kernel_kb / 1024);
     printf("Free Memory:    %lu MB\n", m.free_kb / 1024);

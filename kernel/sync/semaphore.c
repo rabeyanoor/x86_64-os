@@ -1,7 +1,7 @@
 #include <sync/sync.h>
 #include <sync/waitqueue.h>
 #include <arch/io.h>
-#include <uapi/minios.h>
+#include <uapi/abi.h>
 
 void sem_init(semaphore_t *s, int64_t count) {
     s->count = count;

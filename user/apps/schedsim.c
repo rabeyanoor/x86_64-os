@@ -160,7 +160,7 @@ int main(int argc, char **argv) {
     }
     if (quantum < 1)
         quantum = 1;
-    printf("MiniOS scheduling simulator (time quantum %d ms)\n\n", quantum);
+    printf("x86_64-os scheduling simulator (time quantum %d ms)\n\n", quantum);
     printf("Process  Burst  Arrival  Priority\n");
     for (int i = 0; i < njobs; i++)
         printf("P%-7d %-6d %-8d %d\n", i + 1, jobs[i].burst, jobs[i].arrival, jobs[i].priority);

@@ -431,7 +431,7 @@ static int64_t sys_meminfo(struct syscall_frame *f) {
 static int64_t sys_sysinfo(struct syscall_frame *f) {
     struct sys_info info;
     memset(&info, 0, sizeof info);
-    strcpy(info.os_name, "MiniOS");
+    strcpy(info.os_name, "x86_64-os");
     strcpy(info.version, KERNEL_VERSION);
     strcpy(info.boot_mode, boot_info()->uefi ? "UEFI via Limine" : "BIOS via Limine");
     cpu_brand(info.cpu, sizeof info.cpu);

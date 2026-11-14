@@ -5,7 +5,7 @@
 #include <sync/sync.h>
 #include <arch/io.h>
 #include <process/process.h>
-#include <uapi/minios.h>
+#include <uapi/abi.h>
 
 #define LINE_MAX 256
 #define RING 2048

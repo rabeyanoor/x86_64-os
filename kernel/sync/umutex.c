@@ -1,7 +1,7 @@
 #include <sync/umutex.h>
 #include <sync/sync.h>
 #include <arch/io.h>
-#include <uapi/minios.h>
+#include <uapi/abi.h>
 
 #define USER_MUTEXES 32
 

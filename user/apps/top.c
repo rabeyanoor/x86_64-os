@@ -19,7 +19,7 @@ int main(int argc, char **argv) {
         struct mem_info m;
         meminfo(&m);
         write(1, "\f", 1);
-        puts("MiniOS Task Manager\n");
+        puts("x86_64-os Task Manager\n");
         printf("%-5s %-13s %-11s %5s %8s\n", "PID", "PROCESS", "STATE", "CPU", "MEM");
         int running = 0;
         for (int i = n1 - 1; i >= 0; i--) {

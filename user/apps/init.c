@@ -34,7 +34,7 @@ static int start_session_process(void) {
 }
 
 int main(void) {
-    printf("Welcome to MiniOS!\n\n");
+    printf("Welcome to x86_64-os!\n\n");
     int session = start_session_process();
     for (;;) {
         int status;

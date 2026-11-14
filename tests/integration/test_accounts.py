@@ -20,7 +20,7 @@ def run():
         if not check("accounts: boot logs in the live user", m.boot()):
             return
         out = m.output("id")
-        check("accounts: the live user is an administrator", "uid=1000(user)" in out and "admin=yes" in out, out)
+        check("accounts: the live user is an administrator", "uid=1000(rabeya100x)" in out and "admin=yes" in out, out)
         out = m.output("ls -l /bin/su")
         check("accounts: su is a setuid program owned by root", re.search(r"-rwsr-xr-x root", out), out)
         out = m.output("cat /etc/shadow")
@@ -61,7 +61,7 @@ def run():
         out = m.output("exit")
 
         out = m.output("whoami")
-        check("accounts: exit returns to the live user", "user (uid 1000)" in out, out)
+        check("accounts: exit returns to the live user", "rabeya100x (uid 1000)" in out, out)
         m.type("su alice\n")
         answer(m, r"Password: ", "nope")
         out = finish(m)
@@ -71,7 +71,7 @@ def run():
         finish(m)
         out = m.output("whoami")
         check("accounts: su with the right password switches user", "alice (uid 1001)" in out, out)
-        out = m.output("passwd user")
+        out = m.output("passwd rabeya100x")
         check("accounts: a user cannot change another user's password", "only root" in out, out)
         m.type("passwd\n")
         answer(m, r"Current password: ", "Secret42")
@@ -93,6 +93,6 @@ def run():
         m.output("exit")
         m.output("exit")
         out = m.output("whoami")
-        check("accounts: leaving su returns to the previous user", "user (uid 1000)" in out, out)
+        check("accounts: leaving su returns to the previous user", "rabeya100x (uid 1000)" in out, out)
     finally:
         m.stop()

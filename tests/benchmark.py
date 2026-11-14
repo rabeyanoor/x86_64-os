@@ -41,7 +41,7 @@ def one_run(disk):
 
 def main():
     runs = int(sys.argv[1]) if len(sys.argv) > 1 else 3
-    folder = tempfile.mkdtemp(prefix="minios-bench-")
+    folder = tempfile.mkdtemp(prefix="x86_64-os-bench-")
     disk = os.path.join(folder, "disk.img")
     if not harness.make_disk(disk):
         disk = None

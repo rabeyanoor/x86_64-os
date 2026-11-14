@@ -107,7 +107,7 @@ static void exception(struct regs *r) {
     kprintf("    RBP=%016lx  R8 =%016lx  R9 =%016lx\n", r->rbp, r->r8, r->r9);
     kprintf("    R10=%016lx  R11=%016lx  R12=%016lx\n", r->r10, r->r11, r->r12);
     kprintf("    R13=%016lx  R14=%016lx  R15=%016lx\n", r->r13, r->r14, r->r15);
-    kprintf("\n[KERNEL PANIC]\nMiniOS stopped safely.\n");
+    kprintf("\n[KERNEL PANIC]\nx86_64-os stopped safely.\n");
     halt_forever();
 }
 

@@ -20,5 +20,5 @@ jobs:
       - name: Upload ISO
         uses: actions/upload-artifact@v4
         with:
-          name: MiniOS.iso
-          path: MiniOS.iso
+          name: x86_64-os.iso
+          path: x86_64-os.iso

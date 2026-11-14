@@ -21,7 +21,7 @@ def serve(folder):
 
 
 def run():
-    folder = tempfile.mkdtemp(prefix="minios-www-")
+    folder = tempfile.mkdtemp(prefix="x86_64-os-www-")
     data = os.urandom(30000).hex()
     with open(os.path.join(folder, "page.txt"), "w") as f:
         f.write(data)

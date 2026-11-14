@@ -1,5 +1,6 @@
 import re
 import time
+import harness
 from harness import Machine, check
 
 
@@ -64,7 +65,7 @@ def run():
         time.sleep(1.5)
         m.monitor("sendkey ctrl-z", 0.3)
         check("jobs: Ctrl+Z stops the foreground job", m.wait_for(r"\[\d+\] stopped  sleep 60", 10), m.log()[-300:])
-        m.wait_for(r"minios> ", 10)
+        m.wait_for(harness.PROMPT, 10)
         out = m.output("jobs")
         check("jobs: jobs lists the stopped job", re.search(r"\[\d+\] stopped\s+\d+\s+sleep 60", out), out)
         out = m.output("ps")
@@ -77,12 +78,12 @@ def run():
         time.sleep(1.5)
         m.monitor("sendkey ctrl-c", 0.3)
         check("jobs: fg brings the job back and Ctrl+C ends it", m.wait_for(r"\[interrupted\]", 10), m.log()[-300:])
-        m.wait_for(r"minios> ", 10)
+        m.wait_for(harness.PROMPT, 10)
         m.type("cat | wc\n")
         time.sleep(1.5)
         m.monitor("sendkey ctrl-c", 0.3)
         check("jobs: Ctrl+C ends every program of a pipeline", m.wait_for(r"\[interrupted\]", 10), m.log()[-300:])
-        m.wait_for(r"minios> ", 10)
+        m.wait_for(harness.PROMPT, 10)
         out = m.output("jobs")
         out = m.output("echo jobs clean")
         check("jobs: no job is left behind", "jobs clean" in out and "stopped" not in out, out)
@@ -159,12 +160,12 @@ def run():
         time.sleep(1.5)
         m.monitor("sendkey ctrl-c", 0.3)
         check("tty: Ctrl+C interrupts the foreground program", m.wait_for(r"\[interrupted\]", 10), m.log()[-300:])
-        m.wait_for(r"minios> ", 10)
+        m.wait_for(harness.PROMPT, 10)
         out = m.output("echo after ctrl-c")
         check("tty: the shell keeps working after Ctrl+C", "after ctrl-c" in out, out)
         out = m.output("exit")
-        check("syscall: init restarts the shell after exit (fork + execve)", "starting a new one" in out or "minios>" in out, out)
+        check("syscall: init restarts the shell after exit (fork + execve)", "starting a new one" in out or "@x86_64-os:" in out, out)
         out = m.output("whoami")
-        check("syscall: the new shell runs as user again", "user (uid 1000)" in out, out)
+        check("syscall: the new shell runs as user again", "rabeya100x (uid 1000)" in out, out)
     finally:
         m.stop()

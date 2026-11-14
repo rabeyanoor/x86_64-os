@@ -13,7 +13,7 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
 
 
 def run():
-    folder = tempfile.mkdtemp(prefix="minios-repo-")
+    folder = tempfile.mkdtemp(prefix="x86_64-os-repo-")
     shutil.copy(os.path.join(ROOT, "build", "initrd", "var", "pkg", "expr.pkg"), folder)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(QuietHandler, directory=folder))
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -34,7 +34,7 @@ def run():
         out = m.output("banner OS")
         check("pkg: the installed program runs from /usr/local/bin", out.count("#") > 20, out)
         out = m.output("ls -l /usr/local/bin")
-        check("pkg: installed programs are executable", "-rwxr-xr-x user" in out, out)
+        check("pkg: installed programs are executable", "-rwxr-xr-x rabeya100x" in out, out)
         out = m.output("pkg install http://10.0.2.2:%d/expr.pkg" % port, 60)
         check("pkg: install a package over the network", "Installed expr 1.1" in out, out)
         out = m.output("expr 2 * (3 + 4) ^ 2")

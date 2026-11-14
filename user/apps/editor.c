@@ -136,7 +136,13 @@ static void key(int k) {
 }
 
 int main(int argc, char **argv) {
-    snprintf(path, sizeof path, "%s", argc > 1 ? argv[1] : "/home/user/documents/notes.txt");
+    struct passwd pw;
+    if (argc > 1)
+        snprintf(path, sizeof path, "%s", argv[1]);
+    else if (getpwuid(geteuid(), &pw) == 0)
+        snprintf(path, sizeof path, "%s/Documents/notes.txt", pw.home);
+    else
+        snprintf(path, sizeof path, "/tmp/notes.txt");
     struct canvas c;
     int win = gui_window("Text Editor", 520, 340, &c);
     if (win < 0) {

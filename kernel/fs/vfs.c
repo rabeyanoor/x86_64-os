@@ -359,8 +359,12 @@ void vfs_init(const void *initrd, uint64_t size) {
     void *root = mounts[0].fs;
     static const struct { const char *path; uint32_t mode, uid; } dirs[] = {
         { "/bin", 0755, UID_ROOT }, { "/boot", 0755, UID_ROOT }, { "/dev", 0755, UID_ROOT },
-        { "/etc", 0755, UID_ROOT }, { "/home", 0755, UID_ROOT }, { "/home/user", 0755, UID_USER },
-        { "/home/user/documents", 0755, UID_USER }, { "/tmp", 0777, UID_ROOT },
+        { "/etc", 0755, UID_ROOT }, { "/home", 0755, UID_ROOT }, { "/home/rabeya100x", 0755, UID_USER },
+        { "/home/rabeya100x/Desktop", 0755, UID_USER }, { "/home/rabeya100x/Documents", 0755, UID_USER },
+        { "/home/rabeya100x/Downloads", 0755, UID_USER }, { "/home/rabeya100x/Music", 0755, UID_USER },
+        { "/home/rabeya100x/Pictures", 0755, UID_USER }, { "/home/rabeya100x/Videos", 0755, UID_USER },
+        { "/home/rabeya100x/Templates", 0755, UID_USER }, { "/home/rabeya100x/Public", 0755, UID_USER },
+        { "/tmp", 0777, UID_ROOT },
         { "/disk", 0777, UID_ROOT }, { "/proc", 0555, UID_ROOT }, { "/root", 0700, UID_ROOT },
         { "/usr", 0755, UID_ROOT }, { "/usr/local", 0755, UID_USER },
         { "/usr/local/bin", 0755, UID_USER }, { "/var", 0755, UID_ROOT },

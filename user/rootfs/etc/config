@@ -1,7 +1,7 @@
-hostname=minios
-user=user
+hostname=x86_64-os
+user=rabeya100x
 timezone=UTC+6
 scheduler=rr
 quantum_ms=10
 theme=blue
-autologin=user
+autologin=rabeya100x

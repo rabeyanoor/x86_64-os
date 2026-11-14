@@ -8,7 +8,7 @@ enum thread_state {
     THREAD_NEW, THREAD_READY, THREAD_RUNNING, THREAD_BLOCKED, THREAD_SLEEPING, THREAD_TERMINATED
 };
 
-#include <uapi/minios.h>
+#include <uapi/abi.h>
 
 #define SCHED_POLICIES 5
 

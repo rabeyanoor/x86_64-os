@@ -161,6 +161,51 @@ static void help(void) {
     puts("threads, deadlock, fpu, hello, crash, stress");
 }
 
+static char host[32];
+
+static void load_host(void) {
+    strcpy(host, "x86_64-os");
+    int fd = open("/etc/config", O_READ);
+    if (fd < 0)
+        return;
+    struct reader r;
+    reader_init(&r, fd);
+    char line[128];
+    while (read_line(&r, line, sizeof line) > 0)
+        if (strncmp(line, "hostname=", 9) == 0 && line[9])
+            snprintf(host, sizeof host, "%s", line + 9);
+    close(fd);
+}
+
+static void prompt(void) {
+    static int cached_uid = -1;
+    static struct passwd pw;
+    int uid = geteuid();
+    if (uid != cached_uid) {
+        if (getpwuid(uid, &pw) < 0) {
+            snprintf(pw.name, sizeof pw.name, "%d", uid);
+            pw.home[0] = 0;
+        }
+        cached_uid = uid;
+    }
+    char cwd[128];
+    if (getcwd(cwd, sizeof cwd) < 0)
+        strcpy(cwd, "?");
+    int n = strlen(pw.home);
+    const char *shown = cwd;
+    char rel[130];
+    if (n > 1 && strncmp(cwd, pw.home, n) == 0 && (cwd[n] == 0 || cwd[n] == '/')) {
+        snprintf(rel, sizeof rel, "~%s", cwd + n);
+        shown = rel;
+    }
+    printf("%s@%s:%s%c ", pw.name, host, shown, uid == 0 ? '#' : '$');
+}
+
+static const char *home_dir(void) {
+    static struct passwd pw;
+    return getpwuid(geteuid(), &pw) == 0 && pw.home[0] ? pw.home : "/";
+}
+
 static void show_motd(void) {
     int fd = open("/etc/motd", O_READ);
     if (fd < 0)
@@ -471,10 +516,11 @@ int main(void) {
     char line[256];
     char *argv[MAX_ARGS];
     init_job_control();
+    load_host();
     show_motd();
     for (;;) {
         report_jobs();
-        printf("minios> ");
+        prompt();
         if (getline(line, sizeof line) < 0)
             continue;
         int argc = split(line, argv);
@@ -484,7 +530,7 @@ int main(void) {
         if (strcmp(argv[0], "clear") == 0) {
             write(1, "\f", 1);
         } else if (strcmp(argv[0], "cd") == 0) {
-            const char *dir = argc > 1 ? argv[1] : "/home/user";
+            const char *dir = argc > 1 ? argv[1] : home_dir();
             if (chdir(dir) < 0)
                 printf("cd: %s: %s\n", dir, errno == ENOENT ? "no such directory" : strerror(errno));
         } else if (strcmp(argv[0], "exit") == 0) {

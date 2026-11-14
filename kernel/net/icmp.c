@@ -39,7 +39,7 @@ int icmp_ping(uint32_t dst, uint16_t seq, int timeout_ms, int *ttl) {
     p[5] = PING_ID & 0xFF;
     p[6] = seq >> 8;
     p[7] = seq & 0xFF;
-    memcpy(p + 8, "MiniOS ping payload 0123456789ab", 32);
+    memcpy(p + 8, "x86_64-os ping payload 0123456789ab", 32);
     uint16_t sum = net_checksum(p, sizeof p, 0);
     memcpy(p + 2, &sum, 2);
     wait_seq = seq;

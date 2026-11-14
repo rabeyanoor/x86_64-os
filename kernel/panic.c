@@ -13,7 +13,7 @@ void panic(const char *fmt, ...) {
     va_start(ap, fmt);
     kvprintf(fmt, ap);
     va_end(ap);
-    kprintf("\nMiniOS stopped safely.\n");
+    kprintf("\nx86_64-os stopped safely.\n");
     halt_forever();
 }
 

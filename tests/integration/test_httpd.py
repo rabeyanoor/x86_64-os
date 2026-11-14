@@ -37,7 +37,7 @@ def run():
         m.wait_for(r"serving /var/www on port 8080", 10)
         status, body, server = fetch("http://127.0.0.1:%d/" % port)
         check("httpd: the host gets index.html over TCP (listen and accept)",
-              status == 200 and "Hello from MiniOS" in body and server == "MiniOS-httpd", (status, body[:200]))
+              status == 200 and "Hello from x86_64-os" in body and server == "x86_64-os-httpd", (status, body[:200]))
         status, body, _ = fetch("http://127.0.0.1:%d/nothing.html" % port)
         check("httpd: a missing page gives 404", status == 404, (status, body))
         status, body, _ = fetch("http://127.0.0.1:%d/../etc/config" % port)
@@ -45,6 +45,6 @@ def run():
         m.output("write /var/www/x.txt hi")
         status, body, _ = fetch("http://127.0.0.1:%d/" % port)
         check("httpd: the server handles several connections in a row", status == 200, status)
-        check("httpd: requests are logged in MiniOS", m.wait_for(r"httpd: 10\.0\.2\.2 GET / 200", 10), m.log()[-400:])
+        check("httpd: requests are logged in x86_64-os", m.wait_for(r"httpd: 10\.0\.2\.2 GET / 200", 10), m.log()[-400:])
     finally:
         m.stop()

@@ -7,7 +7,7 @@ int main(void) {
     }
     for (int tries = 0; tries < 3; tries++) {
         char name[NAME_MAX_LEN], pass[PASSWORD_MAX];
-        printf("\nminios login: ");
+        printf("\nx86_64-os login: ");
         if (getline(name, sizeof name) <= 0)
             continue;
         struct passwd pw;

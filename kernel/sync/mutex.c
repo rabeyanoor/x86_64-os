@@ -2,7 +2,7 @@
 #include <sync/waitqueue.h>
 #include <arch/io.h>
 #include <kernel/printk.h>
-#include <uapi/minios.h>
+#include <uapi/abi.h>
 
 static int deadlocks;
 

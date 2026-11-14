@@ -20,7 +20,7 @@ def load(path):
 
 def main():
     if not os.path.exists(harness.ISO):
-        print("MiniOS.iso not found; run make first")
+        print("x86_64-os.iso not found; run make first")
         return 2
     wanted = sys.argv[1:] or SUITES
     started = time.time()

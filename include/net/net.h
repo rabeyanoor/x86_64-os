@@ -1,7 +1,7 @@
 #pragma once
 
 #include <stdint.h>
-#include <uapi/minios.h>
+#include <uapi/abi.h>
 
 #define ETH_ALEN      6
 #define ETH_TYPE_IPV4 0x0800

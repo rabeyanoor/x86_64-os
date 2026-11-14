@@ -27,7 +27,7 @@ static void send_all(int c, const char *data, int64_t n) {
 static void reply(int c, int code, const char *status, const char *type, const char *body, int64_t len) {
     char head[256];
     int n = snprintf(head, sizeof head,
-                     "HTTP/1.0 %d %s\r\nServer: MiniOS-httpd\r\nContent-Type: %s\r\nContent-Length: %ld\r\nConnection: close\r\n\r\n",
+                     "HTTP/1.0 %d %s\r\nServer: x86_64-os-httpd\r\nContent-Type: %s\r\nContent-Length: %ld\r\nConnection: close\r\n\r\n",
                      code, status, type, len);
     send_all(c, head, n);
     send_all(c, body, len);

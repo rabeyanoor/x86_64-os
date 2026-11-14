@@ -43,7 +43,7 @@ int64_t http_get(const char *url, int out_fd, char *status, int status_size, int
     if (verbose)
         puts("connected.");
     char req[256];
-    int n = snprintf(req, sizeof req, "GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: MiniOS\r\n\r\n", path, host);
+    int n = snprintf(req, sizeof req, "GET %s HTTP/1.0\r\nHost: %s\r\nUser-Agent: x86_64-os\r\n\r\n", path, host);
     if (send(s, req, n) != n) {
         sockclose(s);
         return -1;
