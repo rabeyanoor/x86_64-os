@@ -3,7 +3,7 @@ set -e
 KERNEL=${1:-build/kernel.elf}
 INITRD=${2:-build/initrd.tar}
 LIMINE=${3:-build/limine}
-ISO=${4:-MiniOS.iso}
+ISO=${4:-x86_64-os.iso}
 rm -rf build/iso
 mkdir -p build/iso/boot/limine build/iso/EFI/BOOT
 cp "$KERNEL" build/iso/boot/kernel.elf

@@ -1,6 +1,9 @@
 #pragma once
 
 #include <gui/graphics.h>
+#include <drivers/rtc.h>
+
+void clock_local(struct rtc_time *t, int *weekday);
 
 void taskbar_draw(struct surface *back, int mx, int my);
 void topbar_draw(struct surface *back, int mx, int my);

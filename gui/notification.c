@@ -55,7 +55,7 @@ void notification_draw(struct surface *back) {
         if (notes[i].until <= now)
             continue;
         int w = 8 * (int)strlen(notes[i].text) + 40;
-        int x = back->w - w - 14;
+        int x = (back->w - w) / 2;
         gfx_round(back, x + 3, y + 4, w, 36, 10, rgb(0, 0, 0), 70);
         gfx_round(back, x, y, w, 36, 10, rgb(16, 24, 52), 235);
         gfx_round_frame(back, x, y, w, 36, 10, rgb(110, 140, 230), 160);

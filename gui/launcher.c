@@ -1,6 +1,7 @@
 #include <gui/launcher.h>
 #include <gui/window_manager.h>
 #include <gui/notification.h>
+#include <gui/session.h>
 #include <process/process.h>
 #include <lib/string.h>
 
@@ -53,7 +54,7 @@ void app_launch(int index) {
             if (*p == '/')
                 base = p + 1;
         const char *argv[] = { base };
-        if (process_spawn_as(a->program, 1, argv, UID_USER, "/home/user") < 0)
+        if (process_spawn_as(a->program, 1, argv, (int)session_uid(), session_home()) < 0)
             notify("Could not start %s", a->name);
     }
 }

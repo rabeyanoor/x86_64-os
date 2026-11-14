@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdarg.h>
 
-#include <minios.h>
+#include <abi.h>
 
 extern int errno;
 
@@ -122,7 +122,6 @@ struct passwd {
     char shell[64];
 };
 
-void sha256(const void *data, uint64_t len, uint8_t out[32]);
 void hash_password(const char *pass, char *out);
 int getpwnam(const char *name, struct passwd *out);
 int getpwuid(int uid, struct passwd *out);

@@ -2,6 +2,7 @@
 #include <gui/desktop.h>
 #include <gui/taskbar.h>
 #include <gui/notification.h>
+#include <gui/session.h>
 #include <drivers/framebuffer.h>
 #include <drivers/input.h>
 #include <drivers/timer.h>
@@ -194,8 +195,19 @@ static void draw_cursor(void) {
         }
 }
 
+static void present(void) {
+    for (int y = 0; y < back.h; y++)
+        memcpy((void *)(fb.addr + (uint64_t)y * fb.pitch), back.px + y * back.w, back.w * 4);
+}
+
 static void render(void) {
     gfx_noclip(&back);
+    if (session_locked()) {
+        login_draw(&back, mx, my);
+        draw_cursor();
+        present();
+        return;
+    }
     desktop_draw(&back);
     for (struct window *w = bottom; w; w = w->above)
         if (wm_on_screen(w))
@@ -209,29 +221,15 @@ static void render(void) {
         memcpy((void *)(fb.addr + (uint64_t)y * fb.pitch), back.px + y * back.w, back.w * 4);
 }
 
-static void render_taskbar(void) {
-    gfx_noclip(&back);
-    desktop_draw_rows(&back, 0, TOPBAR_H);
-    topbar_draw(&back, mx, my);
-    if (my < TOPBAR_H)
-        draw_cursor();
-    for (int y = 0; y < TOPBAR_H; y++)
-        memcpy((void *)(fb.addr + (uint64_t)y * fb.pitch), back.px + y * back.w, back.w * 4);
-}
-
 static void wm_thread(void *arg) {
     (void)arg;
     for (;;) {
         int notes = notification_tick();
         int clock = taskbar_clock_changed();
-        if (dirty || notes || (clock && menu_is_open())) {
+        if (dirty || notes || clock) {
             wm_lock();
             dirty = 0;
             render();
-            wm_unlock();
-        } else if (clock) {
-            wm_lock();
-            render_taskbar();
             wm_unlock();
         }
         sleep(33);
@@ -312,6 +310,12 @@ void wm_mouse(int dx, int dy, uint8_t buttons) {
     if (released)
         dragging = resizing = 0;
 
+    if (session_locked()) {
+        if (pressed)
+            login_click(&back, mx, my);
+        pressed = 0;
+        dragging = resizing = 0;
+    }
     if (pressed && menu_is_open()) {
         if (menu_click(&back, mx, my) || menu_inside(&back, mx, my)) {
             pressed = 0;
@@ -358,6 +362,10 @@ void wm_mouse(int dx, int dy, uint8_t buttons) {
 }
 
 void wm_key(int key) {
+    if (session_locked()) {
+        login_key(key);
+        return;
+    }
     if (key >= KEY_F2 && key <= KEY_F5) {
         wm_lock();
         wm_switch_desktop(key - KEY_F2);

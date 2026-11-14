@@ -36,6 +36,8 @@
 #include <gui/launcher.h>
 #include <gui/settings.h>
 #include <gui/desktop.h>
+#include <gui/session.h>
+#include <mm/memtest.h>
 #include <arch/power.h>
 
 static volatile uint64_t worker_count[3];
@@ -55,15 +57,17 @@ static void gui_init(void) {
     settings_load();
     settings_apply();
     wm_init();
-    struct window *info = sysinfo_create(fb.width - 360, 40);
-    struct window *files = files_create(fb.width - 380, 200);
+    struct window *hw = hardware_create(fb.width - 560, 60);
+    struct window *files = files_create(fb.width - 720, 120);
     struct window *tasks = taskmgr_create(420, 120);
-    struct window *prefs = settings_create(400, 220);
+    struct window *prefs = settings_create(300, 90);
+    struct window *store = software_create(340, 110);
+    struct window *updates = updates_create(380, 160);
+    struct window *rescue = recovery_create(360, 140);
     struct window *term = term_create(140, 56, 80, 26);
-    wm_hide(info);
-    wm_hide(files);
-    wm_hide(tasks);
-    wm_hide(prefs);
+    struct window *hidden[] = { hw, files, tasks, prefs, store, updates, rescue };
+    for (unsigned i = 0; i < sizeof hidden / sizeof *hidden; i++)
+        wm_hide(hidden[i]);
     wm_show(term);
     app_register_window("Terminal", "terminal", term);
     app_register_window("Files", "files", files);
@@ -72,7 +76,11 @@ static void gui_init(void) {
     app_register_program("Monitor", "monitor", "/bin/monitor");
     app_register_window("Task Manager", "taskmgr", tasks);
     app_register_window("Settings", "settings", prefs);
-    app_register_window("System Info", "info", info);
+    app_register_window("Software", "software", store);
+    app_register_window("Updates", "updates", updates);
+    app_register_window("Hardware", "hardware", hw);
+    app_register_window("Recovery", "recovery", rescue);
+    session_init();
     kprintf("[OK] Desktop: window manager, %d apps, theme %s\n", app_count(), theme_name(settings.theme));
 }
 
@@ -117,11 +125,11 @@ void kmain(void) {
     fb_init(lfb);
     console_init(fb_rgb(230, 230, 230), fb_rgb(0x1E, 0x3A, 0x5F));
     kprintf("=================================\n");
-    kprintf("             MiniOS\n");
+    kprintf("             x86_64-os\n");
     kprintf("=================================\n\n");
     kprintf("Bootloader: Limine %s (%s)\n", bi->loader_version, bi->uefi ? "UEFI" : "BIOS");
     kprintf("Architecture: x86_64\n");
-    kprintf("Kernel: MiniOS %s\n", KERNEL_VERSION);
+    kprintf("Kernel: x86_64-os %s\n", KERNEL_VERSION);
     if (bi->cmdline[0])
         kprintf("Boot options: %s\n", bi->cmdline);
     kprintf("\n");
@@ -158,6 +166,12 @@ void kmain(void) {
     thread_create("kworker1", worker, (void *)1);
     thread_create("kworker2", worker, (void *)2);
 
+    char memtest_value[8];
+    if (boot_option("memtest", memtest_value, sizeof memtest_value)) {
+        struct memtest_result mt;
+        memtest_run(&mt);
+    }
+
     pci_scan();
     if (!boot_flag_off("disk"))
         blk_init();
@@ -173,6 +187,11 @@ void kmain(void) {
     int gui = !boot_flag_off("gui");
     if (gui) {
         gui_init();
+        char value[8];
+        if (boot_option("recovery", value, sizeof value))
+            for (int i = 0; i < app_count(); i++)
+                if (strcmp(app_get(i)->name, "Recovery") == 0)
+                    app_launch(i);
         console_hook = term_console_putc;
         wm_start();
     } else {

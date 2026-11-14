@@ -30,7 +30,9 @@ def run():
         check("procfs: /proc/mounts lists the mounts",
               "proc /proc proc" in out and "devfs /dev devfs" in out, out)
         out = m.output("cat /proc/version")
-        check("procfs: /proc/version shows the kernel version", re.search(r"MiniOS version \d+\.\d+\.\d+", out), out)
+        check("procfs: /proc/version shows the kernel version", re.search(r"x86_64-os version \d+\.\d+\.\d+", out), out)
+        out = m.output("grep initialized /proc/kmsg")
+        check("procfs: /proc/kmsg holds the kernel log", "Kernel initialized" in out, out)
         out = m.output("cat /proc/999/status")
         check("procfs: a missing process has no directory", "no such file" in out, out)
         out = m.output("rm /proc/meminfo")

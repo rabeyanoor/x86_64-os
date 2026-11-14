@@ -9,8 +9,9 @@
 #include <mm/page_fault.h>
 #include <lib/string.h>
 #include <lib/printf.h>
+#include <kernel/printk.h>
 
-#define TEXT_MAX 4096
+#define TEXT_MAX 16384
 #define PROC_MAX 64
 
 struct text {
@@ -18,7 +19,7 @@ struct text {
     char data[TEXT_MAX];
 };
 
-static const char *const top_files[] = { "version", "uptime", "meminfo", "mounts", "cpuinfo" };
+static const char *const top_files[] = { "version", "uptime", "meminfo", "mounts", "cpuinfo", "kmsg" };
 #define TOP_FILES (int)(sizeof top_files / sizeof *top_files)
 
 static const char *const state_names[] = {
@@ -92,7 +93,7 @@ static int classify(const char *path, int *which) {
 
 static void gen_top(int which, struct text *t) {
     if (which == 0) {
-        add(t, "MiniOS version %s x86_64\n", KERNEL_VERSION);
+        add(t, "x86_64-os version %s x86_64\n", KERNEL_VERSION);
     } else if (which == 1) {
         uint64_t ms = uptime_ms();
         add(t, "%llu.%02llu\n", (unsigned long long)(ms / 1000), (unsigned long long)(ms % 1000 / 10));
@@ -109,10 +110,12 @@ static void gen_top(int which, struct text *t) {
         struct mount_info mi;
         for (int i = 0; vfs_mount_info(i, &mi); i++)
             add(t, "%s %s %s\n", mi.source, mi.target, mi.type);
-    } else {
+    } else if (which == 4) {
         char cpu[64];
         cpu_brand(cpu, sizeof cpu);
         add(t, "processor: 0\nmodel name: %s\n", cpu);
+    } else {
+        t->len = klog_copy(t->data, TEXT_MAX);
     }
 }
 

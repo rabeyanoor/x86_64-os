@@ -3,6 +3,7 @@
 #include <gui/launcher.h>
 #include <gui/icons.h>
 #include <gui/settings.h>
+#include <gui/session.h>
 #include <drivers/rtc.h>
 #include <arch/power.h>
 #include <lib/printf.h>
@@ -163,7 +164,7 @@ static void draw_dock(struct surface *back, int mx, int my) {
         draw_tooltip(back, x0 + DOCK_PAD + hover * DOCK_CELL + DOCK_CELL / 2, y0, item_name(&dock[hover]));
 }
 
-static void local_time(struct rtc_time *t, int *weekday) {
+void clock_local(struct rtc_time *t, int *weekday) {
     uint32_t now = time_now() + (uint32_t)(settings.tz_minutes * 60);
     uint32_t days_total = now / 86400, secs = now % 86400;
     *weekday = (int)(days_total % 7);
@@ -224,11 +225,11 @@ void topbar_draw(struct surface *back, int mx, int my) {
     if (hot || open)
         gfx_round(back, 4, 3, LOGO_W - 8, TOPBAR_H - 6, 8, theme_color(0), open ? 150 : 80);
     gfx_star(back, 20, TOPBAR_H / 2, 10, rgb(255, 236, 150), rgb(240, 150, 40));
-    gfx_text(back, 36, (TOPBAR_H - 16) / 2, "MiniOS", rgb(240, 244, 255));
+    gfx_text(back, 36, (TOPBAR_H - 16) / 2, "x86_64-os", rgb(240, 244, 255));
 
     struct rtc_time t;
     int wd;
-    local_time(&t, &wd);
+    clock_local(&t, &wd);
     char clock[48];
     ksnprintf(clock, sizeof clock, "%s %s %d   %02d:%02d:%02d", days[wd], months[t.month - 1], t.day,
               t.hour, t.minute, t.second);
@@ -266,7 +267,7 @@ void taskbar_draw(struct surface *back, int mx, int my) {
 }
 
 static int items(void) {
-    return app_count() + 2;
+    return app_count() + 3;
 }
 
 static int menu_x(struct surface *back) {
@@ -290,7 +291,7 @@ void menu_draw(struct surface *back, int mx, int my) {
     gfx_circle(back, x + 34, y + 32, 18, theme_color(0));
     gfx_circle(back, x + 34, y + 27, 6, rgb(235, 240, 255));
     gfx_round(back, x + 24, y + 35, 20, 9, 4, rgb(235, 240, 255), 255);
-    gfx_text(back, x + 62, y + 14, "user", rgb(245, 248, 255));
+    gfx_text(back, x + 62, y + 14, session_name(), rgb(245, 248, 255));
     gfx_text(back, x + 62, y + 34, settings.hostname, rgb(150, 165, 210));
     gfx_blend(back, x + 14, y + MENU_HEAD_H - 4, MENU_W - 28, 1, rgb(110, 140, 230), 90);
     for (int i = 0; i < items(); i++) {
@@ -306,8 +307,10 @@ void menu_draw(struct surface *back, int mx, int my) {
             if (icon_find(a->icon))
                 small_icon(back, x + 20, iy + 7, icon_find(a->icon));
         } else {
-            label = i == app_count() ? "Reboot" : "Shut down";
-            gfx_circle(back, x + 28, iy + 15, 6, i == app_count() ? rgb(240, 180, 60) : rgb(230, 80, 90));
+            static const char *const power[] = { "Lock screen", "Restart", "Shut down" };
+            static const uint32_t dots[] = { 0x5AB4F0, 0xF0B43C, 0xE6505A };
+            label = power[i - app_count()];
+            gfx_circle(back, x + 28, iy + 15, 6, dots[i - app_count()]);
         }
         gfx_text(back, x + 46, iy + 7, label, rgb(232, 238, 255));
     }
@@ -322,6 +325,8 @@ int menu_click(struct surface *back, int x, int y) {
     if (i < app_count())
         app_launch(i);
     else if (i == app_count())
+        session_lock();
+    else if (i == app_count() + 1)
         power_reboot();
     else
         power_shutdown();

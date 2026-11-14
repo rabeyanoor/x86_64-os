@@ -8,10 +8,10 @@ import tempfile
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ISO = os.path.join(ROOT, "MiniOS.iso")
+ISO = os.path.join(ROOT, "x86_64-os.iso")
 QEMU = os.environ.get("QEMU", "qemu-system-x86_64")
 EXTRA = os.environ.get("QEMU_EXTRA", "").split()
-PROMPT = r"minios> "
+PROMPT = r"[\w-]+@[\w.-]+:[^\n]*?[$#] "
 
 KEYS = {'"': 'shift-apostrophe', '&': 'shift-7', '+': 'shift-equal', '*': 'shift-8',
         ' ': 'spc', '\n': 'ret', '/': 'slash', '-': 'minus', '.': 'dot', '%': 'shift-5',
@@ -32,13 +32,13 @@ def make_disk(path):
         return False
     with open(path, "wb") as f:
         f.truncate(64 * 1024 * 1024)
-    return subprocess.run(["mkfs.fat", "-F", "32", "-n", "MINIOS", path],
+    return subprocess.run(["mkfs.fat", "-F", "32", "-n", "X86_64OS", path],
                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
 
 class Machine:
     def __init__(self, disk=None, network=False, hostfwd=None, qmp=False):
-        self.dir = tempfile.mkdtemp(prefix="minios-test-")
+        self.dir = tempfile.mkdtemp(prefix="x86_64-os-test-")
         self.serial = os.path.join(self.dir, "serial.log")
         self.sock_path = os.path.join(self.dir, "monitor.sock")
         args = [QEMU, "-M", "q35", "-m", "512M", "-display", "none",
@@ -83,8 +83,19 @@ class Machine:
             time.sleep(0.1)
         return None
 
-    def boot(self):
-        return self.wait_for(PROMPT, 90) is not None
+    def boot(self, sign_in=True):
+        if self.wait_for(PROMPT, 90) is None:
+            return False
+        if sign_in and "login: greeter ready" in self.log():
+            return self.sign_in()
+        return True
+
+    def sign_in(self, password="", wait_greeter=False):
+        if wait_greeter and not self.wait_for(r"login: greeter ready", 20):
+            return False
+        time.sleep(0.3)
+        self.type(password + "\n") if password else self.key("ret", 0.2)
+        return self.wait_for(r"session: \S+ signed in", 20) is not None
 
     def menu_visible(self):
         path = os.path.join(self.dir, "menu.ppm")

@@ -5,7 +5,17 @@
 #include <gui/window_manager.h>
 #include <drivers/timer.h>
 #include <mm/heap.h>
+#include <gui/ui.h>
+#include <gui/session.h>
+#include <gui/taskbar.h>
+#include <process/scheduler.h>
+#include <fs/fat32.h>
+#include <mm/pmm.h>
+#include <lib/printf.h>
 #include <lib/string.h>
+
+#define PANEL_W 250
+#define PANEL_H 330
 
 #define CELL_W 96
 #define CELL_H 84
@@ -195,6 +205,84 @@ void desktop_redraw(void) {
     painted_theme = settings.theme;
 }
 
+static int cpu_percent;
+static uint64_t last_total, last_idle;
+
+static void sample_cpu(void) {
+    struct sched_stats st;
+    sched_get_stats(&st);
+    uint64_t dt = st.total_ticks - last_total, di = st.idle_ticks - last_idle;
+    if (dt >= 200) {
+        cpu_percent = (int)(100 - di * 100 / dt);
+        last_total = st.total_ticks;
+        last_idle = st.idle_ticks;
+    }
+}
+
+static int panel_x(struct surface *s) { return s->w - PANEL_W - 16; }
+static int panel_y(void) { return TOPBAR_H + 16; }
+
+static const char *const actions[] = { "Lock Screen", "Settings", "Hardware" };
+
+static void status_row(struct surface *s, int x, int y, const char *label, int percent) {
+    char text[16];
+    ksnprintf(text, sizeof text, "%d%%", percent);
+    gfx_text(s, x, y, label, UI_DIM);
+    gfx_text(s, x + PANEL_W - 70, y, text, UI_TEXT);
+    ui_progress(s, x, y + 20, PANEL_W - 40, 6, percent);
+}
+
+static void draw_panel(struct surface *s) {
+    int x = panel_x(s), y = panel_y();
+    gfx_round(s, x, y, PANEL_W, PANEL_H, 16, rgb(10, 16, 38), 170);
+    gfx_round_frame(s, x, y, PANEL_W, PANEL_H, 16, rgb(110, 140, 230), 110);
+    struct rtc_time t;
+    int wd;
+    clock_local(&t, &wd);
+    static const char *const days[7] = { "Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday" };
+    static const char *const months[12] = { "January", "February", "March", "April", "May", "June", "July",
+                                             "August", "September", "October", "November", "December" };
+    char line[48];
+    ksnprintf(line, sizeof line, "%02d:%02d", t.hour, t.minute);
+    for (int k = 0; k < 2; k++)
+        for (int j = 0; j < 2; j++)
+            gfx_text(s, x + 20 + k, y + 16 + j, line, UI_TEXT);
+    ksnprintf(line, sizeof line, "%s, %s %d", days[wd], months[t.month - 1], t.day);
+    gfx_text(s, x + 20, y + 40, line, UI_DIM);
+    gfx_fill(s, x + 16, y + 68, PANEL_W - 32, 1, UI_LINE);
+    gfx_text(s, x + 20, y + 78, "System Status", UI_TEXT);
+    sample_cpu();
+    uint64_t total = pmm_total_pages(), freep = pmm_free_pages();
+    int ram = total ? (int)((total - freep) * 100 / total) : 0;
+    int disk = 0;
+    if (fat_mounted() && fat_total_kb())
+        disk = (int)((fat_total_kb() - fat_free_kb()) * 100 / fat_total_kb());
+    status_row(s, x + 20, y + 102, "CPU", cpu_percent);
+    status_row(s, x + 20, y + 136, "RAM", ram);
+    status_row(s, x + 20, y + 170, fat_mounted() ? "Disk" : "Disk (none)", disk);
+    gfx_fill(s, x + 16, y + 206, PANEL_W - 32, 1, UI_LINE);
+    gfx_text(s, x + 20, y + 216, "Quick Actions", UI_TEXT);
+    for (int i = 0; i < 3; i++)
+        ui_button(s, x + 20, y + 240 + i * 28, PANEL_W - 40, 24, actions[i], 0);
+}
+
+static int panel_click(int x, int y) {
+    int px = panel_x(&wallpaper), py = panel_y();
+    if (!ui_hit(x, y, px, py, PANEL_W, PANEL_H))
+        return 0;
+    for (int i = 0; i < 3; i++)
+        if (ui_hit(x, y, px + 20, py + 240 + i * 28, PANEL_W - 40, 24)) {
+            if (i == 0) {
+                session_lock();
+            } else {
+                for (int k = 0; k < app_count(); k++)
+                    if (strcmp(app_get(k)->name, actions[i]) == 0)
+                        app_launch(k);
+            }
+        }
+    return 1;
+}
+
 void desktop_draw(struct surface *back) {
     desktop_redraw();
     memcpy(back->px, wallpaper.px, (uint64_t)back->w * back->h * 4);
@@ -212,6 +300,7 @@ void desktop_draw(struct surface *back) {
         int tw = gfx_text_width(a->name);
         gfx_text_shadow(back, x + (CELL_W - tw) / 2, y + 48, a->name, rgb(240, 244, 255));
     }
+    draw_panel(back);
 }
 
 void desktop_draw_rows(struct surface *back, int y0, int y1) {
@@ -221,6 +310,8 @@ void desktop_draw_rows(struct surface *back, int y0, int y1) {
 }
 
 int desktop_click(int x, int y) {
+    if (panel_click(x, y))
+        return 1;
     int hit = -1;
     for (int i = 0; i < app_count(); i++) {
         int cx, cy;

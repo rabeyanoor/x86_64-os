@@ -5,7 +5,7 @@
 #include <lib/printf.h>
 #include <lib/string.h>
 
-struct settings settings = { "minios", 0, 360, SCHED_RR, DEFAULT_QUANTUM_MS };
+struct settings settings = { "x86_64-os", 0, 360, SCHED_RR, DEFAULT_QUANTUM_MS };
 
 static const char *theme_names[THEMES] = { "blue", "green", "purple", "dark" };
 static const char *policy_names[] = { "fcfs", "sjf", "priority", "rr", "mlfq" };
@@ -90,12 +90,40 @@ void settings_apply(void) {
 }
 
 int settings_save(void) {
-    char buf[256];
+    static const char *const own[] = { "hostname", "timezone", "scheduler", "quantum_ms", "theme" };
+    char old[512], buf[768];
+    int n = 0, len = 0;
+    struct file *f = vfs_open("/etc/config", O_READ);
+    if (f) {
+        int64_t r = vfs_read(f, old, sizeof old - 1);
+        vfs_close(f);
+        len = r > 0 ? (int)r : 0;
+    }
+    old[len] = 0;
     int h = settings.tz_minutes / 60;
-    int n = ksnprintf(buf, sizeof buf, "hostname=%s\nuser=user\ntimezone=UTC%s%d\nscheduler=%s\nquantum_ms=%d\ntheme=%s\n",
-                      settings.hostname, h >= 0 ? "+" : "-", h >= 0 ? h : -h, policy_names[settings.policy],
-                      settings.quantum_ms, theme_names[settings.theme]);
-    struct file *f = vfs_open("/etc/config", O_CREATE | O_TRUNC);
+    n = ksnprintf(buf, sizeof buf, "hostname=%s\ntimezone=UTC%s%d\nscheduler=%s\nquantum_ms=%d\ntheme=%s\n",
+                  settings.hostname, h >= 0 ? "+" : "-", h >= 0 ? h : -h, policy_names[settings.policy],
+                  settings.quantum_ms, theme_names[settings.theme]);
+    char *line = old;
+    while (*line) {
+        char *end = line;
+        while (*end && *end != '\n')
+            end++;
+        int last = *end == 0;
+        *end = 0;
+        int mine = 0;
+        for (unsigned i = 0; i < sizeof own / sizeof *own; i++) {
+            uint64_t k = strlen(own[i]);
+            if (strncmp(line, own[i], k) == 0 && line[k] == '=')
+                mine = 1;
+        }
+        if (!mine && *line && n + (int)strlen(line) + 2 < (int)sizeof buf)
+            n += ksnprintf(buf + n, sizeof buf - n, "%s\n", line);
+        if (last)
+            break;
+        line = end + 1;
+    }
+    f = vfs_open("/etc/config", O_CREATE | O_TRUNC);
     if (!f)
         return -1;
     int64_t w = vfs_write(f, buf, n);

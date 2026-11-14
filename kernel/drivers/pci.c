@@ -117,3 +117,21 @@ int pci_irq(const struct pci_device *d) {
         return -1;
     return line;
 }
+
+struct count_ctx {
+    uint8_t cls;
+    int n;
+};
+
+static int count_class(struct pci_device *d, void *ctx) {
+    struct count_ctx *c = ctx;
+    if (d->class_code == c->cls)
+        c->n++;
+    return 0;
+}
+
+int pci_count_class(uint8_t cls) {
+    struct count_ctx c = { cls, 0 };
+    visit(count_class, &c);
+    return c.n;
+}

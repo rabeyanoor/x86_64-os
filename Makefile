@@ -1,7 +1,7 @@
 CC      ?= gcc
 NASM    ?= nasm
 QEMU    ?= qemu-system-x86_64
-ISO     := MiniOS.iso
+ISO     := x86_64-os.iso
 KERNEL  := build/kernel.elf
 LIMINE  := build/limine
 OVMF    := build/ovmf/ovmf-code-x86_64.fd
@@ -16,7 +16,7 @@ CFLAGS := -O2 -g -std=gnu11 -Wall -Wextra -Wframe-larger-than=4096 \
           -fno-tree-loop-distribute-patterns \
           -m64 -march=x86-64 -mno-red-zone -mno-mmx -mno-sse -mno-sse2 -mno-80387 \
           -mcmodel=kernel -ffunction-sections -fdata-sections \
-          -I include -MMD -MP
+          -I include -iquote user/libc -MMD -MP
 ifeq ($(SANITIZE),1)
 CFLAGS += -fsanitize=undefined -fno-sanitize=alignment
 endif
@@ -29,7 +29,7 @@ QEMUFLAGS := -M q35 -m 1G -serial stdio -no-reboot \
              -netdev user,id=net0 -device virtio-net-pci,netdev=net0,romfile= \
              -device ich9-usb-uhci1,id=uhci -device usb-kbd,bus=uhci.0,port=1 -device usb-tablet,bus=uhci.0,port=2
 
-KSRCS := $(shell find boot kernel gui -name '*.c' -o -name '*.asm')
+KSRCS := $(shell find boot kernel gui -name '*.c' -o -name '*.asm') user/libc/sha256.c
 KOBJS := $(patsubst %,build/obj/%.o,$(KSRCS)) build/obj/gen/font.c.o build/obj/gen/icons.c.o
 
 UCFLAGS := -O2 -std=gnu11 -Wall -Wextra -ffreestanding -fstack-protector-strong -mstack-protector-guard=global \
@@ -65,7 +65,7 @@ build/obj/%.asm.o: %.asm
 	@mkdir -p $(dir $@)
 	$(NASM) $(NASMFLAGS) $< -o $@
 
-build/gen/font.c: assets/fonts/minios-8x16.txt scripts/mkfont.py
+build/gen/font.c: assets/fonts/x86_64-os-8x16.txt scripts/mkfont.py
 	@mkdir -p $(dir $@)
 	python3 scripts/mkfont.py $< $@
 
@@ -131,7 +131,7 @@ build/gen/wallpaper.png: scripts/mkwallpaper.py
 
 $(DISK):
 	truncate -s 64M $@
-	mkfs.fat -F 32 -n MINIOS $@ >/dev/null
+	mkfs.fat -F 32 -n X86_64OS $@ >/dev/null
 
 run: $(ISO) $(OVMF) $(DISK)
 	$(QEMU) $(QEMUFLAGS) -drive if=pflash,unit=0,format=raw,file=$(OVMF),readonly=on -cdrom $(ISO)

@@ -16,3 +16,4 @@ uint32_t pci_bar(const struct pci_device *d, int index);
 void pci_enable(const struct pci_device *d);
 int pci_irq(const struct pci_device *d);
 int pci_scan(void);
+int pci_count_class(uint8_t cls);
