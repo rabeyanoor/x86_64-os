@@ -1,7 +1,7 @@
 #pragma once
 
 #include <stdint.h>
-#include <uapi/minios.h>
+#include <uapi/abi.h>
 
 struct syscall_frame {
     uint64_t rax, rdi, rsi, rdx, r10, r8, r9;
@@ -9,7 +9,7 @@ struct syscall_frame {
     uint64_t r11, rcx, rsp;
 };
 
-#define KERNEL_VERSION "1.9.0"
+#define KERNEL_VERSION "1.10.0"
 
 typedef int64_t (*syscall_fn)(struct syscall_frame *f);
 extern const syscall_fn syscall_table[SYS_COUNT];
