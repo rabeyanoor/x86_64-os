@@ -55,6 +55,33 @@ static volatile struct limine_executable_cmdline_request cmdline_request = {
 
 static struct boot_info info;
 
+static int ends_with(const char *s, const char *tail) {
+    uint64_t n = 0, m = 0;
+    while (s[n])
+        n++;
+    while (tail[m])
+        m++;
+    if (m > n)
+        return 0;
+    for (uint64_t i = 0; i < m; i++)
+        if (s[n - m + i] != tail[i])
+            return 0;
+    return 1;
+}
+
+const void *boot_module(const char *name, uint64_t *size) {
+    if (!module_request.response)
+        return 0;
+    for (uint64_t i = 0; i < module_request.response->module_count; i++) {
+        struct limine_file *m = module_request.response->modules[i];
+        if (m->path && ends_with(m->path, name)) {
+            *size = m->size;
+            return m->address;
+        }
+    }
+    return 0;
+}
+
 int boot_info_collect(void) {
     if (!LIMINE_BASE_REVISION_SUPPORTED(limine_base_revision))
         return -1;

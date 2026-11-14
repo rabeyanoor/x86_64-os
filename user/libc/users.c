@@ -29,7 +29,7 @@ static int read_file(const char *path, char *buf, int size) {
     return n;
 }
 
-static int write_file(const char *path, const char *buf) {
+static int write_one(const char *path, const char *buf) {
     int fd = open(path, O_WRITE | O_CREATE | O_TRUNC);
     if (fd < 0)
         return -1;
@@ -37,6 +37,16 @@ static int write_file(const char *path, const char *buf) {
     int ok = write(fd, buf, len) == len;
     close(fd);
     return ok ? 0 : -1;
+}
+
+static int write_file(const char *path, const char *buf) {
+    int r = write_one(path, buf);
+    struct dirent st;
+    char saved[96];
+    snprintf(saved, sizeof saved, "/disk/x86_64-os%s", path);
+    if (r == 0 && strncmp(path, "/etc/", 5) == 0 && stat("/disk/x86_64-os/etc", &st) == 0)
+        write_one(saved, buf);
+    return r;
 }
 
 static int split_fields(char *line, char **f, int max) {

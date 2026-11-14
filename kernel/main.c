@@ -64,8 +64,9 @@ static void gui_init(void) {
     struct window *store = software_create(340, 110);
     struct window *updates = updates_create(380, 160);
     struct window *rescue = recovery_create(360, 140);
+    struct window *setup = installer_create(290, 100);
     struct window *term = term_create(140, 56, 80, 26);
-    struct window *hidden[] = { hw, files, tasks, prefs, store, updates, rescue };
+    struct window *hidden[] = { hw, files, tasks, prefs, store, updates, rescue, setup };
     for (unsigned i = 0; i < sizeof hidden / sizeof *hidden; i++)
         wm_hide(hidden[i]);
     wm_show(term);
@@ -80,6 +81,7 @@ static void gui_init(void) {
     app_register_window("Updates", "updates", updates);
     app_register_window("Hardware", "hardware", hw);
     app_register_window("Recovery", "recovery", rescue);
+    app_register_window("Install", "install", setup);
     session_init();
     kprintf("[OK] Desktop: window manager, %d apps, theme %s\n", app_count(), theme_name(settings.theme));
 }
@@ -183,15 +185,19 @@ void kmain(void) {
     syscall_init();
     vfs_init(bi->initrd, bi->initrd_size);
     vfs_mount_disk();
+    char installed[8];
+    if (boot_option("installed", installed, sizeof installed))
+        vfs_load_installed();
 
     int gui = !boot_flag_off("gui");
     if (gui) {
         gui_init();
         char value[8];
-        if (boot_option("recovery", value, sizeof value))
-            for (int i = 0; i < app_count(); i++)
-                if (strcmp(app_get(i)->name, "Recovery") == 0)
-                    app_launch(i);
+        const char *start_app = boot_option("recovery", value, sizeof value) ? "Recovery"
+                              : boot_option("install", value, sizeof value) ? "Install" : 0;
+        for (int i = 0; start_app && i < app_count(); i++)
+            if (strcmp(app_get(i)->name, start_app) == 0)
+                app_launch(i);
         console_hook = term_console_putc;
         wm_start();
     } else {

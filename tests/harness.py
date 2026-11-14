@@ -9,6 +9,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ISO = os.path.join(ROOT, "x86_64-os.iso")
+OVMF = os.path.join(ROOT, "build", "ovmf", "ovmf-code-x86_64.fd")
 QEMU = os.environ.get("QEMU", "qemu-system-x86_64")
 EXTRA = os.environ.get("QEMU_EXTRA", "").split()
 PROMPT = r"[\w-]+@[\w.-]+:[^\n]*?[$#] "
@@ -37,12 +38,14 @@ def make_disk(path):
 
 
 class Machine:
-    def __init__(self, disk=None, network=False, hostfwd=None, qmp=False):
+    def __init__(self, disk=None, network=False, hostfwd=None, qmp=False, cdrom=True):
         self.dir = tempfile.mkdtemp(prefix="x86_64-os-test-")
         self.serial = os.path.join(self.dir, "serial.log")
         self.sock_path = os.path.join(self.dir, "monitor.sock")
-        args = [QEMU, "-M", "q35", "-m", "512M", "-display", "none",
-                "-cdrom", ISO, "-boot", "d", "-no-reboot",
+        boot = ["-cdrom", ISO, "-boot", "d"] if cdrom else []
+        if not cdrom and not any("pflash" in a for a in EXTRA):
+            boot += ["-drive", "if=pflash,unit=0,format=raw,file=%s,readonly=on" % OVMF]
+        args = [QEMU, "-M", "q35", "-m", "512M", "-display", "none"] + boot + ["-no-reboot",
                 "-serial", "file:" + self.serial,
                 "-monitor", "unix:" + self.sock_path + ",server,nowait"]
         self.qmp_path = os.path.join(self.dir, "qmp.sock") if qmp else None

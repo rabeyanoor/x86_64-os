@@ -72,6 +72,7 @@ int vfs_umount(const char *target);
 int vfs_mount_info(int index, struct mount_info *out);
 uint64_t vfs_used_bytes(void);
 void vfs_mount_disk(void);
+void vfs_load_installed(void);
 
 struct file *file_alloc(void);
 void file_free(struct file *f);

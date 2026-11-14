@@ -3,7 +3,8 @@ import time
 from harness import Machine, check, PROMPT
 
 DOCK_Y = 762
-DOCK = {"Files": 458, "Settings": 718, "Software": 770, "Updates": 822, "Hardware": 874, "Recovery": 926}
+DOCK = {"Files": 432, "Settings": 692, "Software": 744, "Updates": 796, "Hardware": 848, "Recovery": 900,
+        "Install": 952}
 PANEL_LOCK = (1138, 298)
 
 

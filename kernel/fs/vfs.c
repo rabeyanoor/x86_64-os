@@ -8,6 +8,7 @@
 #include <sync/sync.h>
 #include <lib/string.h>
 #include <kernel/printk.h>
+#include <mm/heap.h>
 
 static struct vfs_mount mounts[MAX_MOUNTS];
 static mutex_t mount_lock;
@@ -409,4 +410,40 @@ void vfs_mount_disk(void) {
     devfs_add("vda", 0600, dev_disk_ops());
     if (vfs_mount("/dev/vda", "/disk", "fat32") == 0)
         kprintf("[OK] Mounted /dev/vda (fat32) at /disk\n");
+}
+
+static int copy_file(const char *from, const char *to, uint32_t mode) {
+    struct file *in = vfs_open(from, O_READ);
+    if (!in)
+        return -1;
+    char *buf = kmalloc(8192);
+    int64_t n = buf ? vfs_read(in, buf, 8192) : -1;
+    vfs_close(in);
+    struct file *out = n >= 0 ? vfs_open(to, O_CREATE | O_TRUNC | O_WRITE) : 0;
+    int r = -1;
+    if (out) {
+        r = vfs_write(out, buf, n) == n ? 0 : -1;
+        vfs_close(out);
+        ramfs_ops.chmod(&mounts[0], to, mode);
+    }
+    kfree(buf);
+    return r;
+}
+
+void vfs_load_installed(void) {
+    static const struct { const char *name; uint32_t mode; } files[] = {
+        { "passwd", 0644 }, { "group", 0644 }, { "shadow", 0600 }, { "config", 0644 },
+    };
+    struct dirent st;
+    if (vfs_stat("/disk/x86_64-os/etc", &st) || st.type != DT_DIR)
+        return;
+    int n = 0;
+    for (unsigned i = 0; i < sizeof files / sizeof *files; i++) {
+        char from[PATH_MAX], to[PATH_MAX];
+        ksnprintf(from, sizeof from, "/disk/x86_64-os/etc/%s", files[i].name);
+        ksnprintf(to, sizeof to, "/etc/%s", files[i].name);
+        if (copy_file(from, to, files[i].mode) == 0)
+            n++;
+    }
+    kprintf("[OK] Installed system: %d settings files loaded from /disk\n", n);
 }

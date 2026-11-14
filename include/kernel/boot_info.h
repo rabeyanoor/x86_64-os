@@ -19,3 +19,4 @@ int boot_info_collect(void);
 const struct boot_info *boot_info(void);
 int boot_option(const char *key, char *value, int size);
 int boot_flag_off(const char *key);
+const void *boot_module(const char *name, uint64_t *size);
