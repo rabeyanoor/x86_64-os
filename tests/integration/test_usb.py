@@ -22,7 +22,7 @@ def run():
         out = m.output("lsusb")
         check("usb: lsusb lists the devices with IDs and classes",
               "ID 0627:0001" in out and "HID keyboard" in out and "HID mouse" in out, out)
-        m.move_to(64, 16 + 3 * 84 + 22)
+        m.move_to(64, 44 + 3 * 84 + 22)
         m.double_click()
         check("usb: the USB mouse moves the pointer and double-clicks an icon",
               m.wait_for(r"wm: show Calculator", 10), m.log()[-300:])
@@ -37,7 +37,7 @@ def run():
               ok and "QEMU USB Tablet" in log and "UHCI controller, 2 devices" in log, log[-500:])
         out = m.output("lsusb")
         check("usb: lsusb shows the tablet as a pointer", "HID pointer (tablet)" in out, out)
-        m.point_at(64, 16 + 3 * 84 + 22)
+        m.point_at(64, 44 + 3 * 84 + 22)
         m.double_click()
         check("usb: the tablet places the pointer exactly and double-clicks an icon",
               m.wait_for(r"wm: show Calculator", 10), m.log()[-300:])

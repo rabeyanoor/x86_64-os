@@ -122,8 +122,12 @@ $(OVMF):
 	curl -fL $(OVMF_URL) | tar -xz -C build
 	rm -rf build/ovmf && mv build/edk2-ovmf-bins build/ovmf
 
-$(ISO): $(KERNEL) $(INITRD) boot/limine.conf $(LIMINE)/limine
+$(ISO): $(KERNEL) $(INITRD) boot/limine.conf build/gen/wallpaper.png $(LIMINE)/limine
 	sh scripts/create_iso.sh $(KERNEL) $(INITRD) $(LIMINE) $@
+
+build/gen/wallpaper.png: scripts/mkwallpaper.py
+	@mkdir -p $(dir $@)
+	python3 scripts/mkwallpaper.py $@
 
 $(DISK):
 	truncate -s 64M $@

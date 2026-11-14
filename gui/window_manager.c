@@ -115,7 +115,7 @@ static struct window *create_locked(const char *title, int x, int y, int w, int 
     win->id = next_id++;
     strncpy(win->title, title, sizeof win->title - 1);
     win->x = x;
-    win->y = y;
+    win->y = y < TOPBAR_H + 6 ? TOPBAR_H + 6 : y;
     win->w = w;
     win->h = h;
     win->visible = 1;
@@ -200,7 +200,7 @@ static void render(void) {
     for (struct window *w = bottom; w; w = w->above)
         if (wm_on_screen(w))
             window_draw(w, &back, w == focus);
-    taskbar_draw(&back);
+    taskbar_draw(&back, mx, my);
     if (menu_is_open())
         menu_draw(&back, mx, my);
     notification_draw(&back);
@@ -211,10 +211,11 @@ static void render(void) {
 
 static void render_taskbar(void) {
     gfx_noclip(&back);
-    taskbar_draw(&back);
-    if (my + 16 > back.h - TASKBAR_H)
+    desktop_draw_rows(&back, 0, TOPBAR_H);
+    topbar_draw(&back, mx, my);
+    if (my < TOPBAR_H)
         draw_cursor();
-    for (int y = back.h - TASKBAR_H; y < back.h; y++)
+    for (int y = 0; y < TOPBAR_H; y++)
         memcpy((void *)(fb.addr + (uint64_t)y * fb.pitch), back.px + y * back.w, back.w * 4);
 }
 
@@ -278,14 +279,16 @@ void wm_mouse(int dx, int dy, uint8_t buttons) {
     if (dragging) {
         dragging->x = mx - drag_dx;
         dragging->y = my - drag_dy;
-        if (dragging->y < 0)
-            dragging->y = 0;
+        if (dragging->y < TOPBAR_H)
+            dragging->y = TOPBAR_H;
         if (dragging->y > back.h - TASKBAR_H - TITLE_H)
             dragging->y = back.h - TASKBAR_H - TITLE_H;
     }
     if (resizing) {
         int nw = resize_w + mx - resize_mx, nh = resize_h + my - resize_my;
         int max_w = back.w - resizing->x, max_h = back.h - TASKBAR_H - TITLE_H - resizing->y;
+        if (max_h < resizing->min_h)
+            max_h = resizing->min_h;
         if (nw > max_w) nw = max_w;
         if (nh > max_h) nh = max_h;
         if (nw < resizing->min_w) nw = resizing->min_w;
@@ -298,8 +301,8 @@ void wm_mouse(int dx, int dy, uint8_t buttons) {
             window_push_event(resizing, &ev);
         }
     }
-    if (released && dragging && my >= back.h - TASKBAR_H) {
-        int d = taskbar_desktop_at(&back, mx);
+    if (released && dragging && my < TOPBAR_H) {
+        int d = taskbar_desktop_at(&back, mx, my);
         if (d >= 0 && d != dragging->desktop) {
             dragging->x = drag_x0;
             dragging->y = drag_y0;
@@ -310,14 +313,15 @@ void wm_mouse(int dx, int dy, uint8_t buttons) {
         dragging = resizing = 0;
 
     if (pressed && menu_is_open()) {
-        if (!menu_click(&back, mx, my))
+        if (menu_click(&back, mx, my) || menu_inside(&back, mx, my)) {
+            pressed = 0;
+        } else {
             menu_close();
-        pressed = my >= back.h - TASKBAR_H && mx >= 100;
+            pressed = !taskbar_is_menu_button(&back, mx, my);
+        }
     }
     if (pressed) {
-        if (my >= back.h - TASKBAR_H) {
-            taskbar_click(&back, mx, my);
-        } else {
+        if (!taskbar_click(&back, mx, my)) {
             struct window *w = window_at(mx, my);
             if (!w) {
                 desktop_click(mx, my);
@@ -325,6 +329,8 @@ void wm_mouse(int dx, int dy, uint8_t buttons) {
                 raise_window(w);
                 if (window_hit_close(w, mx, my)) {
                     close_window(w);
+                } else if (window_hit_min(w, mx, my)) {
+                    wm_hide(w);
                 } else if (window_hit_grip(w, mx, my)) {
                     resizing = w;
                     resize_mx = mx;
@@ -378,7 +384,7 @@ static struct window *find_user(int owner, int id) {
 }
 
 int wm_user_create(int owner, const char *title, int w, int h) {
-    if (w < 64 || h < 32 || w > back.w || h > back.h - TASKBAR_H - TITLE_H)
+    if (w < 64 || h < 32 || w > back.w || h > back.h - TASKBAR_H - TOPBAR_H - TITLE_H)
         return -EINVAL;
     uint32_t *px = kmalloc((uint64_t)w * h * 4);
     if (!px)
@@ -389,11 +395,11 @@ int wm_user_create(int owner, const char *title, int w, int h) {
     int users = 0;
     for (int i = 0; i < window_count; i++)
         users += all[i]->owner != 0;
-    int x = back.w - w - 40 - (users % 5) * 40, y = 30 + (users % 5) * 40;
-    if (x + w > back.w)
-        x = back.w - w;
+    int x = back.w - w - 40 - (users % 5) * 40, y = TOPBAR_H + 16 + (users % 5) * 40;
+    if (x < 0)
+        x = 0;
     if (y + h + TITLE_H > back.h - TASKBAR_H)
-        y = 0;
+        y = TOPBAR_H;
     struct window *win = create_locked(title, x, y, w, h);
     int r = -ENOMEM;
     if (win) {

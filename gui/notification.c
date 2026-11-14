@@ -50,17 +50,17 @@ int notification_tick(void) {
 
 void notification_draw(struct surface *back) {
     uint64_t now = uptime_ms();
-    int y = back->h - TASKBAR_H - 12;
+    int y = TOPBAR_H + 12;
     for (int i = 0; i < MAX_NOTES; i++) {
         if (notes[i].until <= now)
             continue;
-        int w = 8 * (int)strlen(notes[i].text) + 24;
-        int x = back->w - w - 12;
-        y -= 34;
-        gfx_fill(back, x + 3, y + 3, w, 28, rgb(10, 20, 35));
-        gfx_fill(back, x, y, w, 28, rgb(250, 248, 230));
-        gfx_fill(back, x, y, 4, 28, rgb(240, 160, 40));
-        gfx_frame(back, x, y, w, 28, rgb(120, 110, 80));
-        gfx_text(back, x + 14, y + 6, notes[i].text, rgb(40, 35, 20));
+        int w = 8 * (int)strlen(notes[i].text) + 40;
+        int x = back->w - w - 14;
+        gfx_round(back, x + 3, y + 4, w, 36, 10, rgb(0, 0, 0), 70);
+        gfx_round(back, x, y, w, 36, 10, rgb(16, 24, 52), 235);
+        gfx_round_frame(back, x, y, w, 36, 10, rgb(110, 140, 230), 160);
+        gfx_circle(back, x + 16, y + 18, 5, rgb(90, 170, 255));
+        gfx_text(back, x + 30, y + 10, notes[i].text, rgb(236, 241, 255));
+        y += 44;
     }
 }

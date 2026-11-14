@@ -101,7 +101,7 @@ class Machine:
         end = time.time() + 40
         while time.time() < end:
             plain = re.sub(r"\x1b\[[0-9;=?]*[A-Za-z]", "", self.log())
-            if "safe mode" in plain:
+            if "safe mode" in plain.lower():
                 break
             time.sleep(0.2)
         else:

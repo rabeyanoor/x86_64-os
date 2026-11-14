@@ -9,19 +9,171 @@
 
 #define CELL_W 96
 #define CELL_H 84
-#define LEFT   16
-#define TOP    16
+#define LEFT   12
+#define TOP    (TOPBAR_H + 14)
+
+struct scene {
+    uint32_t sky_top, sky_mid, glow, far, mid, near, water;
+};
+
+static const struct scene scenes[THEMES] = {
+    { 0x060A1E, 0x1C2466, 0x8A5CB8, 0x3A4C8E, 0x22306A, 0x0C1230, 0x0A1238 },
+    { 0x04141A, 0x0E3A44, 0x3FB59A, 0x2A6A6A, 0x184848, 0x08201E, 0x062026 },
+    { 0x120822, 0x3A1A60, 0xD8709A, 0x5A3C8C, 0x3A2468, 0x160C2C, 0x180C30 },
+    { 0x040508, 0x10141E, 0x3C4660, 0x2A3040, 0x1A1E2A, 0x08090E, 0x0A0C12 },
+};
 
 static struct surface wallpaper;
 static int selected = -1;
 static uint64_t last_click;
 static int painted_theme = -1;
+static uint32_t seed;
 
 void desktop_init(int w, int h) {
     wallpaper.w = w;
     wallpaper.h = h;
     wallpaper.px = kmalloc((uint64_t)w * h * 4);
     gfx_noclip(&wallpaper);
+}
+
+static uint32_t rnd(void) {
+    seed ^= seed << 13;
+    seed ^= seed >> 17;
+    seed ^= seed << 5;
+    return seed;
+}
+
+static uint32_t hash(int i, int layer) {
+    uint32_t x = (uint32_t)i * 374761393u + (uint32_t)layer * 668265263u;
+    x = (x ^ (x >> 13)) * 1274126177u;
+    return x ^ (x >> 16);
+}
+
+static int noise(int x, int step, int amp, int layer) {
+    int i = x / step, f = x % step;
+    int a = (int)(hash(i, layer) % (uint32_t)(amp + 1));
+    int b = (int)(hash(i + 1, layer) % (uint32_t)(amp + 1));
+    int t = f * 256 / step;
+    t = t * t * (768 - 2 * t) / 65536;
+    return a + (b - a) * t / 256;
+}
+
+static int sharp(int v, int amp) {
+    int d = v - amp / 2;
+    return amp - 2 * (d < 0 ? -d : d);
+}
+
+static int ridge(int x, int layer, int height) {
+    int big = height * 6 / 10, mid = height * 3 / 10;
+    return noise(x + 4000, 300, big, layer) * 2 / 3 + sharp(noise(x + 4000, 110, big, layer + 3), big) / 2
+         + sharp(noise(x + 4000, 37, mid, layer + 7), mid) / 3 + noise(x + 4000, 9, height / 25, layer + 13);
+}
+
+static uint32_t sky_at(const struct scene *sc, int y, int horizon) {
+    int split = horizon * 55 / 100;
+    if (y < split)
+        return gfx_mix(sc->sky_top, sc->sky_mid, y * 255 / split);
+    return gfx_mix(sc->sky_mid, sc->glow, (y - split) * 255 / (horizon - split));
+}
+
+static void paint_sky(struct surface *s, const struct scene *sc, int horizon) {
+    for (int y = 0; y < horizon; y++)
+        gfx_fill(s, 0, y, s->w, 1, sky_at(sc, y, horizon));
+    seed = 0x9E3779B9u;
+    int stars = s->w * horizon / 1400;
+    for (int i = 0; i < stars; i++) {
+        int x = (int)(rnd() % (uint32_t)s->w), y = (int)(rnd() % (uint32_t)(horizon * 3 / 4));
+        int b = 120 + (int)(rnd() % 136);
+        uint32_t c = gfx_mix(s->px[y * s->w + x], rgb(230, 235, 255), b);
+        s->px[y * s->w + x] = c;
+        if (rnd() % 9 == 0 && x + 1 < s->w && y + 1 < horizon) {
+            s->px[y * s->w + x + 1] = c;
+            s->px[(y + 1) * s->w + x] = c;
+            s->px[(y + 1) * s->w + x + 1] = c;
+        }
+    }
+    int mx = s->w * 74 / 100, my = horizon * 30 / 100, glow = horizon / 3;
+    for (int y = my - glow; y < my + glow; y++)
+        for (int x = mx - glow; x < mx + glow; x++) {
+            if (x < 0 || y < 0 || x >= s->w || y >= horizon)
+                continue;
+            int dx = x - mx, dy = y - my, d2 = dx * dx + dy * dy;
+            if (d2 >= glow * glow)
+                continue;
+            int a = 70 - d2 * 70 / (glow * glow);
+            s->px[y * s->w + x] = gfx_mix(s->px[y * s->w + x], rgb(190, 200, 255), a);
+        }
+    gfx_circle(s, mx, my, 16, rgb(236, 238, 255));
+    gfx_circle(s, mx + 5, my - 3, 14, gfx_mix(sky_at(sc, my, horizon), rgb(236, 238, 255), 60));
+}
+
+static void paint_range(struct surface *s, int horizon, int base, int height, int layer,
+                        uint32_t top, uint32_t bottom, int snow) {
+    for (int x = 0; x < s->w; x++) {
+        int peak = base - ridge(x, layer, height);
+        if (peak < 0)
+            peak = 0;
+        for (int y = peak; y < horizon; y++) {
+            uint32_t c = gfx_mix(top, bottom, (y - peak) * 255 / (horizon - peak + 1));
+            if (snow && peak < base - height * 55 / 100) {
+                int line = base - height * 55 / 100 - peak;
+                int depth = y - peak;
+                if (depth < line / 2 + (int)(hash(x / 3, layer) % 4))
+                    c = gfx_mix(c, rgb(225, 232, 255), 200 - depth * 160 / (line / 2 + 4));
+            }
+            s->px[y * s->w + x] = c;
+        }
+    }
+}
+
+static void paint_trees(struct surface *s, int horizon, uint32_t c) {
+    seed = 0x51ED270Bu;
+    for (int side = 0; side < 2; side++) {
+        int x0 = side ? s->w * 82 / 100 : 0, x1 = side ? s->w : s->w * 16 / 100;
+        for (int x = x0; x < x1; x += 7 + (int)(rnd() % 9)) {
+            int h = 26 + (int)(rnd() % 46);
+            if ((side == 0 && x > x1 - 60) || (side == 1 && x < x0 + 60))
+                h = h * 2 / 3;
+            for (int row = 0; row < h; row++) {
+                int half = (row * 9 / h) + 1 - (row % 6 == 5);
+                gfx_fill(s, x - half, horizon - h + row, half * 2 + 1, 1, c);
+            }
+        }
+    }
+}
+
+static void paint_lake(struct surface *s, const struct scene *sc, int horizon) {
+    for (int y = horizon; y < s->h; y++) {
+        int src = 2 * horizon - y - 1;
+        if (src < 0)
+            src = 0;
+        int depth = (y - horizon) * 255 / (s->h - horizon);
+        int shift = (int)(hash(y, 99) % 5) - 2;
+        for (int x = 0; x < s->w; x++) {
+            int sx = x + shift;
+            if (sx < 0) sx = 0;
+            if (sx >= s->w) sx = s->w - 1;
+            uint32_t c = gfx_mix(s->px[src * s->w + sx], sc->water, 110 + depth / 3);
+            s->px[y * s->w + x] = c;
+        }
+        if (hash(y, 7) % 6 == 0) {
+            int len = 40 + (int)(hash(y, 8) % 200), x = (int)(hash(y, 9) % (uint32_t)s->w);
+            gfx_blend(s, x, y, len, 1, rgb(160, 170, 230), 40 - depth / 8);
+        }
+    }
+}
+
+static void paint_wallpaper(struct surface *s) {
+    const struct scene *sc = &scenes[settings.theme];
+    int horizon = s->h * 64 / 100;
+    gfx_noclip(s);
+    paint_sky(s, sc, horizon);
+    paint_range(s, horizon, horizon - s->h / 14, s->h * 36 / 100, 1,
+                gfx_mix(sc->far, rgb(200, 210, 255), 50), gfx_mix(sc->mid, sc->near, 80), 1);
+    paint_range(s, horizon, horizon - s->h / 40, s->h * 16 / 100, 2, sc->mid, sc->near, 0);
+    paint_range(s, horizon, horizon + 2, s->h * 5 / 100, 3, sc->near, sc->near, 0);
+    paint_trees(s, horizon, gfx_mix(sc->near, 0, 120));
+    paint_lake(s, sc, horizon);
 }
 
 static int icons_per_column(void) {
@@ -38,30 +190,34 @@ void desktop_redraw(void) {
     if (!wallpaper.px)
         return;
     struct surface *s = &wallpaper;
-    gfx_noclip(s);
-    gfx_vgradient(s, 0, 0, s->w, s->h - TASKBAR_H, theme_color(2), theme_color(3));
-    gfx_text(s, s->w - 8 * 6 - 20, s->h - TASKBAR_H - 28, "MiniOS", rgb(200, 210, 230));
-    for (int i = 0; i < app_count(); i++) {
-        const struct app *a = app_get(i);
-        int x, y;
-        cell(i, &x, &y);
-        if (i == selected)
-            gfx_fill(s, x + 4, y, CELL_W - 8, CELL_H - 6, rgb(90, 130, 190));
-        const uint32_t *px = icon_find(a->icon);
-        if (px)
-            gfx_icon(s, x + (CELL_W - ICON_SIZE) / 2, y + 6, px, ICON_SIZE);
-        int tw = 8 * (int)strlen(a->name);
-        int tx = x + (CELL_W - tw) / 2;
-        gfx_text(s, tx + 1, y + 45, a->name, rgb(10, 15, 25));
-        gfx_text(s, tx, y + 44, a->name, rgb(255, 255, 255));
-    }
+    if (painted_theme != settings.theme)
+        paint_wallpaper(s);
     painted_theme = settings.theme;
 }
 
 void desktop_draw(struct surface *back) {
-    if (painted_theme != settings.theme)
-        desktop_redraw();
-    memcpy(back->px, wallpaper.px, (uint64_t)back->w * (back->h - TASKBAR_H) * 4);
+    desktop_redraw();
+    memcpy(back->px, wallpaper.px, (uint64_t)back->w * back->h * 4);
+    for (int i = 0; i < app_count(); i++) {
+        const struct app *a = app_get(i);
+        int x, y;
+        cell(i, &x, &y);
+        if (i == selected) {
+            gfx_round(back, x + 6, y, CELL_W - 12, CELL_H - 8, 10, theme_color(0), 110);
+            gfx_round_frame(back, x + 6, y, CELL_W - 12, CELL_H - 8, 10, theme_color(0), 220);
+        }
+        const uint32_t *px = icon_find(a->icon);
+        if (px)
+            gfx_icon(back, x + (CELL_W - ICON_SIZE) / 2, y + 8, px, ICON_SIZE);
+        int tw = gfx_text_width(a->name);
+        gfx_text_shadow(back, x + (CELL_W - tw) / 2, y + 48, a->name, rgb(240, 244, 255));
+    }
+}
+
+void desktop_draw_rows(struct surface *back, int y0, int y1) {
+    desktop_redraw();
+    memcpy(back->px + (uint64_t)y0 * back->w, wallpaper.px + (uint64_t)y0 * back->w,
+           (uint64_t)back->w * (y1 - y0) * 4);
 }
 
 int desktop_click(int x, int y) {
@@ -76,10 +232,8 @@ int desktop_click(int x, int y) {
     int launch = hit >= 0 && hit == selected && now - last_click < 600;
     selected = hit;
     last_click = now;
-    desktop_redraw();
     if (launch) {
         selected = -1;
-        desktop_redraw();
         app_launch(hit);
     }
     return hit >= 0;

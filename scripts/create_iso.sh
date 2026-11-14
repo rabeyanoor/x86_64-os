@@ -8,6 +8,7 @@ rm -rf build/iso
 mkdir -p build/iso/boot/limine build/iso/EFI/BOOT
 cp "$KERNEL" build/iso/boot/kernel.elf
 cp "$INITRD" build/iso/boot/initrd.tar
+cp build/gen/wallpaper.png build/iso/boot/wallpaper.png
 cp boot/limine.conf "$LIMINE/limine-bios.sys" "$LIMINE/limine-bios-cd.bin" \
    "$LIMINE/limine-uefi-cd.bin" build/iso/boot/limine/
 cp "$LIMINE/BOOTX64.EFI" build/iso/EFI/BOOT/

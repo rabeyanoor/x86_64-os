@@ -4,8 +4,9 @@
 #include <gui/graphics.h>
 #include <uapi/minios.h>
 
-#define TITLE_H     22
-#define TASKBAR_H   30
+#define TITLE_H     26
+#define TOPBAR_H    30
+#define TASKBAR_H   72
 #define MAX_WINDOWS 24
 #define WIN_EVENTS  256
 #define DESKTOPS    4
@@ -57,6 +58,7 @@ void wm_destroy_owner(int owner);
 
 void window_draw(struct window *w, struct surface *back, int focused);
 int window_hit_close(struct window *w, int x, int y);
+int window_hit_min(struct window *w, int x, int y);
 int window_hit_grip(struct window *w, int x, int y);
 int window_hit_title(struct window *w, int x, int y);
 void window_push_event(struct window *w, const struct gui_event *ev);

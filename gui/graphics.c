@@ -83,3 +83,111 @@ void gfx_icon(struct surface *s, int x, int y, const uint32_t *px, int size) {
                 s->px[ty * s->w + tx] = c;
         }
 }
+
+static uint32_t mix(uint32_t dst, uint32_t src, int a) {
+    if (a <= 0)
+        return dst;
+    if (a >= 255)
+        return src;
+    uint32_t ia = 255 - (uint32_t)a;
+    uint32_t rb = (src & 0xFF00FF) * (uint32_t)a + (dst & 0xFF00FF) * ia;
+    uint32_t g = (src & 0x00FF00) * (uint32_t)a + (dst & 0x00FF00) * ia;
+    rb = ((rb + 0x800080 + ((rb >> 8) & 0xFF00FF)) >> 8) & 0xFF00FF;
+    g = ((g + 0x008000 + ((g >> 8) & 0x00FF00)) >> 8) & 0x00FF00;
+    return rb | g;
+}
+
+uint32_t gfx_mix(uint32_t a, uint32_t b, int t) {
+    return mix(a, b, t);
+}
+
+void gfx_blend(struct surface *s, int x, int y, int w, int h, uint32_t c, int alpha) {
+    int x0 = x < s->cx0 ? s->cx0 : x, y0 = y < s->cy0 ? s->cy0 : y;
+    int x1 = x + w > s->cx1 ? s->cx1 : x + w, y1 = y + h > s->cy1 ? s->cy1 : y + h;
+    for (int py = y0; py < y1; py++) {
+        uint32_t *row = s->px + py * s->w;
+        for (int px = x0; px < x1; px++)
+            row[px] = mix(row[px], c, alpha);
+    }
+}
+
+static int isqrt(int v) {
+    int r = 0;
+    while ((r + 1) * (r + 1) <= v)
+        r++;
+    return r;
+}
+
+static int corner_inset(int r, int row, int h) {
+    int d = row < r ? r - row : (row >= h - r ? row - (h - r - 1) : 0);
+    if (d <= 0)
+        return 0;
+    return r - isqrt(r * r - (d - 1) * (d - 1)) + (d == r);
+}
+
+void gfx_round(struct surface *s, int x, int y, int w, int h, int r, uint32_t c, int alpha) {
+    if (r * 2 > h)
+        r = h / 2;
+    if (r * 2 > w)
+        r = w / 2;
+    for (int row = 0; row < h; row++) {
+        int in = corner_inset(r, row, h);
+        if (alpha >= 255)
+            gfx_fill(s, x + in, y + row, w - 2 * in, 1, c);
+        else
+            gfx_blend(s, x + in, y + row, w - 2 * in, 1, c, alpha);
+    }
+}
+
+void gfx_round_frame(struct surface *s, int x, int y, int w, int h, int r, uint32_t c, int alpha) {
+    if (r * 2 > h)
+        r = h / 2;
+    if (r * 2 > w)
+        r = w / 2;
+    int prev = corner_inset(r, 0, h);
+    for (int row = 0; row < h; row++) {
+        int in = corner_inset(r, row, h);
+        int next = row + 1 < h ? corner_inset(r, row + 1, h) : in;
+        if (row == 0 || row == h - 1) {
+            gfx_blend(s, x + in, y + row, w - 2 * in, 1, c, alpha);
+        } else {
+            int span = 1 + (prev > in ? prev - in - 1 : 0) + (next > in ? next - in - 1 : 0);
+            gfx_blend(s, x + in, y + row, span, 1, c, alpha);
+            gfx_blend(s, x + w - in - span, y + row, span, 1, c, alpha);
+        }
+        prev = in;
+    }
+}
+
+void gfx_circle(struct surface *s, int cx, int cy, int r, uint32_t c) {
+    for (int dy = -r; dy <= r; dy++) {
+        int half = isqrt(r * r - dy * dy);
+        gfx_fill(s, cx - half, cy + dy, 2 * half + 1, 1, c);
+    }
+}
+
+void gfx_star(struct surface *s, int cx, int cy, int r, uint32_t inner, uint32_t outer) {
+    for (int dy = -r; dy <= r; dy++)
+        for (int dx = -r; dx <= r; dx++) {
+            int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+            int main_arm = ax * 5 + ay <= r || ay * 5 + ax <= r;
+            int d1 = ax > ay ? ax - ay : ay - ax;
+            int diag = d1 * 3 + (ax + ay) / 2 <= r * 2 / 3;
+            if (!main_arm && !diag)
+                continue;
+            int px = cx + dx, py = cy + dy;
+            if (px < s->cx0 || px >= s->cx1 || py < s->cy0 || py >= s->cy1)
+                continue;
+            int t = (ax + ay) * 255 / (r + 1);
+            s->px[py * s->w + px] = mix(inner, outer, t > 255 ? 255 : t);
+        }
+}
+
+int gfx_text_width(const char *str) {
+    return 8 * (int)strlen(str);
+}
+
+void gfx_text_shadow(struct surface *s, int x, int y, const char *str, uint32_t fg) {
+    gfx_text(s, x + 1, y + 1, str, rgb(5, 8, 20));
+    gfx_text(s, x, y, str, fg);
+}

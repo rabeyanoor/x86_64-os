@@ -59,7 +59,7 @@ static void gui_init(void) {
     struct window *files = files_create(fb.width - 380, 200);
     struct window *tasks = taskmgr_create(420, 120);
     struct window *prefs = settings_create(400, 220);
-    struct window *term = term_create(140, 24, 80, 26);
+    struct window *term = term_create(140, 56, 80, 26);
     wm_hide(info);
     wm_hide(files);
     wm_hide(tasks);
@@ -73,7 +73,6 @@ static void gui_init(void) {
     app_register_window("Task Manager", "taskmgr", tasks);
     app_register_window("Settings", "settings", prefs);
     app_register_window("System Info", "info", info);
-    desktop_redraw();
     kprintf("[OK] Desktop: window manager, %d apps, theme %s\n", app_count(), theme_name(settings.theme));
 }
 
