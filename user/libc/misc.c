@@ -22,6 +22,7 @@ const char *strerror(int err) {
     case ENOSYS: return "function not implemented";
     case ENOTEMPTY: return "directory not empty";
     case ETIMEDOUT: return "timed out";
+    case EAGAIN: return "try again";
     case ECONNREFUSED: return "connection refused";
     case EHOSTUNREACH: return "host unreachable";
     case EDEADLK: return "deadlock avoided";

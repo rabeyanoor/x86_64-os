@@ -18,6 +18,7 @@
 #include <gui/window_manager.h>
 #include <gui/notification.h>
 #include <sync/umutex.h>
+#include <sync/futex.h>
 #include <drivers/usb.h>
 #include <drivers/tty.h>
 
@@ -683,6 +684,14 @@ static int64_t sys_mutex_lock(struct syscall_frame *f) { return umutex_lock((int
 static int64_t sys_mutex_unlock(struct syscall_frame *f) { return umutex_unlock((int)f->rdi); }
 static int64_t sys_mutex_destroy(struct syscall_frame *f) { return umutex_destroy((int)f->rdi); }
 
+static int64_t sys_futex(struct syscall_frame *f) {
+    if (f->rsi == FUTEX_WAIT)
+        return futex_wait(f->rdi, (uint32_t)f->rdx, f->r10);
+    if (f->rsi == FUTEX_WAKE)
+        return futex_wake(f->rdi, f->rdx);
+    return -EINVAL;
+}
+
 static int64_t sys_thread_create(struct syscall_frame *f) {
     return process_thread_create(f->rdi, f->rsi, f->rdx, f->r10);
 }
@@ -785,7 +794,7 @@ const syscall_fn syscall_table[SYS_COUNT] = {
     [SYS_SIGACTION] = sys_sigaction, [SYS_SIGPROCMASK] = sys_sigprocmask, [SYS_SIGRETURN] = sys_sigreturn, [SYS_POLL] = sys_poll,
     [SYS_MMAP] = sys_mmap, [SYS_MUNMAP] = sys_munmap, [SYS_MPROTECT] = sys_mprotect,
     [SYS_TCSETPGRP] = sys_tcsetpgrp, [SYS_TCGETPGRP] = sys_tcgetpgrp, [SYS_SETPGID] = sys_setpgid,
-    [SYS_GETEUID] = sys_geteuid, [SYS_CHOWN] = sys_chown, [SYS_TTYECHO] = sys_ttyecho,
+    [SYS_GETEUID] = sys_geteuid, [SYS_CHOWN] = sys_chown, [SYS_TTYECHO] = sys_ttyecho, [SYS_FUTEX] = sys_futex,
     [SYS_GETPGID] = sys_getpgid, [SYS_SETSID] = sys_setsid, [SYS_GETSID] = sys_getsid,
     [SYS_USBINFO] = sys_usbinfo,
     [SYS_MUTEX_CREATE] = sys_mutex_create, [SYS_MUTEX_LOCK] = sys_mutex_lock,

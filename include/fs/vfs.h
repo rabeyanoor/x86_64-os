@@ -4,7 +4,7 @@
 #include <uapi/minios.h>
 
 #define PATH_MAX 128
-#define MAX_MOUNTS 8
+#define MAX_MOUNTS 12
 
 struct file;
 struct vfs_mount;
@@ -79,6 +79,7 @@ const struct file_ops *dev_console_ops(void);
 const struct file_ops *dev_null_ops(void);
 const struct file_ops *dev_zero_ops(void);
 const struct file_ops *dev_disk_ops(void);
+const struct file_ops *dev_random_ops(void);
 int64_t vfs_seek(struct file *f, int64_t offset, int whence);
 int vfs_poll(struct file *f);
 int pipe_create(struct file **read_end, struct file **write_end);

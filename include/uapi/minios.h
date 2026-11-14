@@ -17,7 +17,7 @@ enum {
     SYS_DUP, SYS_DUP2, SYS_LSEEK, SYS_PIPE, SYS_MMAP, SYS_MUNMAP, SYS_MPROTECT,
     SYS_SIGACTION, SYS_SIGPROCMASK, SYS_SIGRETURN, SYS_POLL,
     SYS_TCGETPGRP, SYS_SETPGID, SYS_GETPGID, SYS_SETSID, SYS_GETSID,
-    SYS_GETEUID, SYS_CHOWN, SYS_TTYECHO,
+    SYS_GETEUID, SYS_CHOWN, SYS_TTYECHO, SYS_FUTEX,
     SYS_COUNT
 };
 
@@ -45,6 +45,7 @@ enum {
 #define EHOSTUNREACH 113
 #define EDEADLK     35
 #define EINTR        4
+#define EAGAIN      11
 #define ESPIPE      29
 #define EPIPE       32
 #define ENODEV      19
@@ -116,6 +117,9 @@ struct pollfd {
     short events;
     short revents;
 };
+
+#define FUTEX_WAIT 0
+#define FUTEX_WAKE 1
 
 #define SEEK_SET 0
 #define SEEK_CUR 1

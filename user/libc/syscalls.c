@@ -123,6 +123,38 @@ int listen(int s, int port) { return sys(SYS_LISTEN, s, port, 0); }
 int accept(int s, int timeout_ms, uint32_t *ip) { return sys(SYS_ACCEPT, s, timeout_ms, (uint64_t)ip); }
 int gettid(void) { return sys(SYS_GETTID, 0, 0, 0); }
 
+int futex_wait(volatile int *addr, int val, int timeout_ms) {
+    int64_t r = syscall6(SYS_FUTEX, (uint64_t)addr, FUTEX_WAIT, (uint32_t)val, (uint64_t)timeout_ms, 0);
+    if (r < 0) {
+        errno = (int)-r;
+        return -1;
+    }
+    return 0;
+}
+
+int futex_wake(volatile int *addr, int count) {
+    return sys(SYS_FUTEX, (uint64_t)addr, FUTEX_WAKE, (uint64_t)count);
+}
+
+void lock_acquire(lock_t *l) {
+    int c = __sync_val_compare_and_swap(l, 0, 1);
+    if (c == 0)
+        return;
+    if (c != 2)
+        c = __atomic_exchange_n(l, 2, __ATOMIC_ACQUIRE);
+    while (c != 0) {
+        futex_wait(l, 2, 0);
+        c = __atomic_exchange_n(l, 2, __ATOMIC_ACQUIRE);
+    }
+}
+
+void lock_release(lock_t *l) {
+    if (__atomic_fetch_sub(l, 1, __ATOMIC_RELEASE) != 1) {
+        __atomic_store_n(l, 0, __ATOMIC_RELEASE);
+        futex_wake(l, 1);
+    }
+}
+
 void thread_exit(int code) {
     sys(SYS_THREAD_EXIT, code, 0, 0);
     for (;;)

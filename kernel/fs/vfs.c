@@ -2,6 +2,8 @@
 #include <fs/ramfs.h>
 #include <fs/fat32.h>
 #include <fs/initramfs.h>
+#include <fs/devfs.h>
+#include <fs/procfs.h>
 #include <drivers/virtio_blk.h>
 #include <sync/sync.h>
 #include <lib/string.h>
@@ -275,6 +277,10 @@ int vfs_mount(const char *source, const char *target, const char *type) {
                 r = -ENOMEM;
             else if (strcmp(type, "tmpfs") == 0)
                 ramfs_ops.chmod(slot, "/", 0777);
+        } else if (strcmp(type, "devfs") == 0) {
+            slot->ops = &devfs_ops;
+        } else if (strcmp(type, "proc") == 0) {
+            slot->ops = &procfs_ops;
         } else if (strcmp(type, "fat32") == 0) {
             if (strcmp(source, "/dev/vda") != 0)
                 r = -ENOENT;
@@ -355,14 +361,18 @@ void vfs_init(const void *initrd, uint64_t size) {
         { "/bin", 0755, UID_ROOT }, { "/boot", 0755, UID_ROOT }, { "/dev", 0755, UID_ROOT },
         { "/etc", 0755, UID_ROOT }, { "/home", 0755, UID_ROOT }, { "/home/user", 0755, UID_USER },
         { "/home/user/documents", 0755, UID_USER }, { "/tmp", 0777, UID_ROOT },
-        { "/disk", 0777, UID_ROOT }, { "/root", 0700, UID_ROOT }, { "/usr", 0755, UID_ROOT }, { "/usr/local", 0755, UID_USER },
+        { "/disk", 0777, UID_ROOT }, { "/proc", 0555, UID_ROOT }, { "/root", 0700, UID_ROOT },
+        { "/usr", 0755, UID_ROOT }, { "/usr/local", 0755, UID_USER },
         { "/usr/local/bin", 0755, UID_USER }, { "/var", 0755, UID_ROOT },
     };
     for (unsigned i = 0; i < sizeof dirs / sizeof *dirs; i++)
         ramfs_mknod(root, dirs[i].path, DT_DIR, dirs[i].mode, dirs[i].uid, 0, 0);
-    ramfs_mknod(root, "/dev/console", DT_DEV, 0666, UID_ROOT, dev_console_ops(), 0);
-    ramfs_mknod(root, "/dev/null", DT_DEV, 0666, UID_ROOT, dev_null_ops(), 0);
-    ramfs_mknod(root, "/dev/zero", DT_DEV, 0666, UID_ROOT, dev_zero_ops(), 0);
+    devfs_add("console", 0666, dev_console_ops());
+    devfs_add("tty", 0666, dev_console_ops());
+    devfs_add("null", 0666, dev_null_ops());
+    devfs_add("zero", 0666, dev_zero_ops());
+    devfs_add("random", 0444, dev_random_ops());
+    devfs_add("urandom", 0444, dev_random_ops());
 
     int count = initrd ? initramfs_load(initrd, size) : 0;
     int files = 0;
@@ -384,13 +394,15 @@ void vfs_init(const void *initrd, uint64_t size) {
     for (unsigned i = 0; i < sizeof special / sizeof *special; i++)
         ramfs_ops.chmod(&mounts[0], special[i].path, special[i].mode);
     vfs_mount("tmpfs", "/tmp", "tmpfs");
-    kprintf("[OK] Filesystem: VFS, ramfs root with %d files, tmpfs at /tmp\n", files);
+    vfs_mount("devfs", "/dev", "devfs");
+    vfs_mount("proc", "/proc", "proc");
+    kprintf("[OK] Filesystem: VFS, ramfs root with %d files, tmpfs at /tmp, devfs at /dev, proc at /proc\n", files);
 }
 
 void vfs_mount_disk(void) {
     if (!blk_present())
         return;
-    ramfs_mknod(mounts[0].fs, "/dev/vda", DT_DEV, 0600, UID_ROOT, dev_disk_ops(), 0);
+    devfs_add("vda", 0600, dev_disk_ops());
     if (vfs_mount("/dev/vda", "/disk", "fat32") == 0)
         kprintf("[OK] Mounted /dev/vda (fat32) at /disk\n");
 }

@@ -102,6 +102,23 @@ static int64_t zero_read(struct file *f, void *buf, uint64_t n) {
     return n;
 }
 
+static uint64_t seed;
+
+static int64_t random_read(struct file *f, void *buf, uint64_t n) {
+    (void)f;
+    uint32_t lo, hi;
+    asm volatile ("rdtsc" : "=a"(lo), "=d"(hi));
+    uint64_t x = __atomic_load_n(&seed, __ATOMIC_RELAXED) ^ ((uint64_t)hi << 32 | lo);
+    for (uint64_t i = 0; i < n; i++) {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        ((uint8_t *)buf)[i] = (uint8_t)(x >> 24);
+    }
+    __atomic_store_n(&seed, x, __ATOMIC_RELAXED);
+    return n;
+}
+
 static int64_t disk_size(struct file *f) {
     (void)f;
     return blk_sectors() * SECTOR_SIZE;
@@ -130,9 +147,11 @@ static int64_t disk_read(struct file *f, void *buf, uint64_t n) {
 static const struct file_ops console_ops = { console_read, console_write, 0, 0, console_poll };
 static const struct file_ops null_ops = { null_read, null_write, 0, 0, 0 };
 static const struct file_ops zero_ops = { zero_read, null_write, 0, 0, 0 };
+static const struct file_ops random_ops = { random_read, null_write, 0, 0, 0 };
 static const struct file_ops disk_ops = { disk_read, 0, 0, disk_size, 0 };
 
 const struct file_ops *dev_console_ops(void) { return &console_ops; }
 const struct file_ops *dev_null_ops(void) { return &null_ops; }
 const struct file_ops *dev_zero_ops(void) { return &zero_ops; }
 const struct file_ops *dev_disk_ops(void) { return &disk_ops; }
+const struct file_ops *dev_random_ops(void) { return &random_ops; }
