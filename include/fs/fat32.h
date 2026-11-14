@@ -27,3 +27,4 @@ int fat_mkdir(const char *path);
 int fat_remove(const char *path);
 uint64_t fat_total_kb(void);
 uint64_t fat_free_kb(void);
+int fat_format(uint64_t start, uint64_t sectors, const char *label);

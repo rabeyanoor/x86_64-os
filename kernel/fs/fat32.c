@@ -1,3 +1,4 @@
+#include <fs/gpt.h>
 #include <fs/fat32.h>
 #include <drivers/virtio_blk.h>
 #include <drivers/rtc.h>
@@ -54,6 +55,16 @@ static uint8_t sec[SECTOR_SIZE];
 static const uint8_t zero[SECTOR_SIZE];
 static uint8_t *cbuf;
 
+static uint64_t base;
+
+static int dev_read(uint64_t lba, uint32_t count, void *buf) {
+    return blk_read(base + lba, count, buf);
+}
+
+static int dev_write(uint64_t lba, uint32_t count, const void *buf) {
+    return blk_write(base + lba, count, buf);
+}
+
 static uint16_t rd16(const uint8_t *p) { return p[0] | p[1] << 8; }
 static uint32_t rd32(const uint8_t *p) { return rd16(p) | (uint32_t)rd16(p + 2) << 16; }
 
@@ -66,7 +77,7 @@ static int fat_set(uint32_t c, uint32_t v) {
     fat[c] = (fat[c] & 0xF0000000) | (v & 0x0FFFFFFF);
     uint32_t s = c * 4 / SECTOR_SIZE;
     for (uint32_t k = 0; k < nfats; k++)
-        if (blk_write(reserved + k * fatsz + s, 1, (uint8_t *)fat + s * SECTOR_SIZE))
+        if (dev_write(reserved + k * fatsz + s, 1, (uint8_t *)fat + s * SECTOR_SIZE))
             return -1;
     return 0;
 }
@@ -81,7 +92,7 @@ static uint32_t alloc_cluster(uint32_t prev, int clear) {
         free_clusters--;
         hint = c;
         for (uint32_t s = 0; clear && s < spc; s++)
-            if (blk_write(cluster_lba(c) + s, 1, zero))
+            if (dev_write(cluster_lba(c) + s, 1, zero))
                 return 0;
         return c;
     }
@@ -245,11 +256,11 @@ static void stamp(struct raw *e, int created) {
 }
 
 static void update_fsinfo(void) {
-    if (!fsinfo || fsinfo == 0xFFFF || blk_read(fsinfo, 1, sec) || rd32(sec) != 0x41615252)
+    if (!fsinfo || fsinfo == 0xFFFF || dev_read(fsinfo, 1, sec) || rd32(sec) != 0x41615252)
         return;
     uint32_t v[2] = { free_clusters, hint };
     memcpy(sec + 488, v, 8);
-    blk_write(fsinfo, 1, sec);
+    dev_write(fsinfo, 1, sec);
 }
 
 typedef int (*dir_fn)(struct raw *e, const struct pos *p, void *ctx);
@@ -261,7 +272,7 @@ static int dir_walk(uint32_t dir, dir_fn fn, void *ctx, uint32_t *last) {
             *last = c;
         for (uint32_t s = 0; s < spc; s++) {
             uint64_t lba = cluster_lba(c) + s;
-            if (blk_read(lba, 1, sec))
+            if (dev_read(lba, 1, sec))
                 return -1;
             for (uint32_t i = 0; i < SECTOR_SIZE / 32; i++) {
                 struct raw *e = (struct raw *)(sec + 32 * i);
@@ -278,17 +289,17 @@ static int dir_walk(uint32_t dir, dir_fn fn, void *ctx, uint32_t *last) {
 }
 
 static int write_entry(const struct pos *p, const struct raw *e) {
-    if (blk_read(p->lba, 1, sec))
+    if (dev_read(p->lba, 1, sec))
         return -1;
     memcpy(sec + p->off, e, sizeof *e);
-    return blk_write(p->lba, 1, sec);
+    return dev_write(p->lba, 1, sec);
 }
 
 static int mark_deleted(const struct pos *p) {
-    if (blk_read(p->lba, 1, sec))
+    if (dev_read(p->lba, 1, sec))
         return -1;
     sec[p->off] = DELETED;
-    return blk_write(p->lba, 1, sec);
+    return dev_write(p->lba, 1, sec);
 }
 
 static int find_fn(struct raw *e, const struct pos *p, void *ctx) {
@@ -377,7 +388,7 @@ static int find_slots(uint32_t dir, int count, struct pos *out) {
         last = c;
         for (uint32_t s = 0; s < spc; s++) {
             uint64_t lba = cluster_lba(c) + s;
-            if (blk_read(lba, 1, sec))
+            if (dev_read(lba, 1, sec))
                 return -1;
             for (uint32_t i = 0; i < SECTOR_SIZE / 32; i++) {
                 uint8_t first = sec[32 * i];
@@ -562,7 +573,7 @@ int64_t fat_read(const char *path, void *buf, uint64_t max) {
         done = 0;
         uint32_t guard = 0;
         for (uint32_t c = first_cluster(&f.entry); !is_end(c) && (uint64_t)done < want && guard++ <= nclusters; c = next_of(c)) {
-            if (blk_read(cluster_lba(c), spc, cbuf)) {
+            if (dev_read(cluster_lba(c), spc, cbuf)) {
                 done = -1;
                 break;
             }
@@ -590,7 +601,7 @@ static uint32_t write_chain(const uint8_t *data, uint64_t size, int *err) {
         uint64_t n = size - done < cbytes ? size - done : cbytes;
         memcpy(cbuf, data + done, n);
         memset(cbuf + n, 0, cbytes - n);
-        if (blk_write(cluster_lba(c), spc, cbuf)) {
+        if (dev_write(cluster_lba(c), spc, cbuf)) {
             *err = 1;
             break;
         }
@@ -677,7 +688,7 @@ int fat_mkdir(const char *path) {
     uint32_t up = parent == root ? 0 : parent;
     dotdot->hi = up >> 16;
     dotdot->lo = up & 0xFFFF;
-    if (blk_write(cluster_lba(c), 1, sec))
+    if (dev_write(cluster_lba(c), 1, sec))
         goto out;
 
     memcpy(e.name, named.name, 11);
@@ -738,7 +749,11 @@ uint64_t fat_free_kb(void) {
 }
 
 int fat_mount(void) {
-    if (!blk_present() || blk_read(0, 1, sec))
+    base = 0;
+    uint64_t start, count;
+    if (gpt_first_partition(&start, &count) == 0)
+        base = start;
+    if (!blk_present() || dev_read(0, 1, sec))
         return -1;
     if (sec[510] != 0x55 || sec[511] != 0xAA)
         return -1;
@@ -764,7 +779,7 @@ int fat_mount(void) {
 
     fat = kmalloc((uint64_t)fatsz * SECTOR_SIZE);
     cbuf = kmalloc(cbytes);
-    if (!fat || !cbuf || blk_read(reserved, fatsz, fat)) {
+    if (!fat || !cbuf || dev_read(reserved, fatsz, fat)) {
         kfree(fat);
         kfree(cbuf);
         return -1;
@@ -947,6 +962,8 @@ static int v_stat(struct vfs_mount *m, const char *path, struct dirent *out) {
     if (fat_stat(path, &e))
         return -ENOENT;
     to_dirent(&e, out);
+    if (strncmp(path, "/x86_64-os", 10) == 0 && (path[10] == 0 || path[10] == '/'))
+        out->mode = 0700;
     return 0;
 }
 
