@@ -66,8 +66,13 @@ static void gui_init(void) {
     struct window *updates = updates_create(380, 160);
     struct window *rescue = recovery_create(360, 110);
     struct window *setup = installer_create(cx - 360, 80);
+    struct window *perf = performance_create(cx - 320, 100);
+    struct window *guard = security_create(cx - 320, 90);
+    struct window *disks = disks_create(cx - 310, 80);
+    struct window *about = about_create(cx - 220, 90);
+    struct window *help = help_create(cx - 310, 120);
     struct window *term = term_create(140, 56, 80, 26);
-    struct window *hidden[] = { hw, files, tasks, prefs, store, updates, rescue, setup };
+    struct window *hidden[] = { hw, files, tasks, prefs, store, updates, rescue, setup, perf, guard, disks, about, help };
     for (unsigned i = 0; i < sizeof hidden / sizeof *hidden; i++)
         wm_hide(hidden[i]);
     wm_show(term);
@@ -82,9 +87,14 @@ static void gui_init(void) {
     app_register_window("Settings", "settings", prefs, CAT_SETTINGS, APP_DOCK | APP_DESKTOP);
     app_register_window("Software", "software", store, CAT_SOFTWARE, APP_DOCK | APP_DESKTOP);
     app_register_window("Updates", "updates", updates, CAT_SOFTWARE, APP_DOCK);
+    app_register_window("Performance", "performance", perf, CAT_SYSTEM, APP_DOCK);
+    app_register_window("Security", "security", guard, CAT_SETTINGS, APP_DOCK);
+    app_register_window("Disks", "disks", disks, CAT_SYSTEM, 0);
     app_register_window("Hardware", "hardware", hw, CAT_SYSTEM, 0);
     app_register_window("Recovery", "recovery", rescue, CAT_SYSTEM, 0);
     app_register_window("Install", "install", setup, CAT_SYSTEM, live ? APP_DOCK | APP_DESKTOP : 0);
+    app_register_window("Help", "help", help, CAT_ACCESSORIES, APP_DOCK);
+    app_register_window("About", "about", about, CAT_SETTINGS, 0);
     session_init();
     kprintf("[OK] Desktop: window manager, %d apps, theme %s, %s mode\n", app_count(), theme_name(settings.theme),
             mode_name(settings.mode));
