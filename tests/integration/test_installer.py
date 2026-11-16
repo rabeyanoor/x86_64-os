@@ -4,10 +4,9 @@ import subprocess
 import time
 from harness import Machine, check, PROMPT
 
-INSTALL_ICON = (952, 762)
-WELCOME_INSTALL = (835, 368)
-NEXT = (920, 512)
-AGREE = (500, 344)
+WELCOME_INSTALL = (835, 348)
+NEXT = (930, 512)
+AGREE = (500, 325)
 
 
 def click(m, x, y):
@@ -56,19 +55,26 @@ def run():
     try:
         if not check("installer: live boot with an empty disk", m.boot()):
             return
-        click(m, *INSTALL_ICON)
+        m.open_app("Install")
         click(m, *WELCOME_INSTALL)
-        check("installer: the welcome page leads to disk selection", m.wait_for(r"installer: page Disk", 5))
+        check("installer: the welcome page leads to the language page", m.wait_for(r"installer: page Language", 5))
+        click(m, *NEXT)
+        check("installer: the language page leads to the keyboard page", m.wait_for(r"installer: page Keyboard", 5))
+        m.type("test keys")
+        click(m, *NEXT)
+        check("installer: the keyboard page leads to the network page", m.wait_for(r"installer: page Network", 5))
+        click(m, *NEXT)
+        check("installer: the network page leads to disk selection", m.wait_for(r"installer: page Disk", 5))
         click(m, *NEXT)
         for text in ["Alice Test", "Bad Name", "pass1234", "pass1234"]:
             m.type(text + "\n")
             time.sleep(0.2)
         check("installer: an invalid username is refused", not m.wait_for(r"installer: page Summary", 2))
-        click(m, 600, 275)
+        click(m, 600, 255)
         for _ in range(8):
             m.key("backspace", 0.03)
         m.type("alice\n")
-        click(m, 600, 395)
+        click(m, 600, 375)
         m.type("\n")
         check("installer: a valid account goes to the summary", m.wait_for(r"installer: page Summary", 5))
         click(m, *NEXT)

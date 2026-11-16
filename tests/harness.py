@@ -225,6 +225,15 @@ class Machine:
     def release(self):
         self.monitor("mouse_button 0", 0.4)
 
+    def open_app(self, name):
+        self.move_to(40, 15)
+        self.click()
+        self.wait_for(r"menu: open", 5)
+        self.type(name + "\n")
+        found = self.wait_for(r"menu: launch ([^\n]+)", 5)
+        time.sleep(0.6)
+        return found is not None
+
     def screendump(self, path):
         self.monitor("screendump " + path, 1.0)
 

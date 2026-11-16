@@ -2,9 +2,6 @@ import re
 import time
 from harness import Machine, check, PROMPT
 
-DOCK_Y = 762
-DOCK = {"Files": 432, "Settings": 692, "Software": 744, "Updates": 796, "Hardware": 848, "Recovery": 900,
-        "Install": 952}
 PANEL_LOCK = (1138, 298)
 
 
@@ -15,9 +12,7 @@ def answer(m, prompt, text, timeout=15):
 
 
 def open_app(m, name):
-    m.move_to(DOCK[name], DOCK_Y)
-    m.click()
-    time.sleep(0.5)
+    m.open_app(name)
 
 
 def click(m, x, y):
@@ -26,7 +21,7 @@ def click(m, x, y):
 
 
 def shell(m, command):
-    click(m, 300, 68)
+    m.open_app("terminal")
     return m.output(command)
 
 
@@ -65,7 +60,7 @@ def run():
         check("files: the new folder belongs to the user", re.search(r"d\S+ rabeya100x .*New Folder", out), out)
 
         open_app(m, "Software")
-        click(m, 900, 225)
+        click(m, 969, 224)
         found = m.wait_for(r"software: install (\w+)", 10)
         check("software: Install runs the package manager", found, m.log()[-300:])
         if found:
@@ -74,7 +69,7 @@ def run():
             check("software: the package is installed", found.group(1) in out, out)
 
         open_app(m, "Updates")
-        click(m, 630, 336)
+        click(m, 640, 332)
         check("updates: Check for Updates compares installed packages", m.wait_for(r"updates: 0 available", 10),
               m.log()[-300:])
 
@@ -84,19 +79,22 @@ def run():
         check("hardware: Run Diagnostics checks again", m.wait_for(r"hardware: \d+ working", 10))
 
         open_app(m, "Recovery")
-        click(m, 660, 286)
+        click(m, 660, 300)
         found = m.wait_for(r"recovery: fsck (\d+) files, \d+ folders, \d+ KB read, (\d+) errors?", 30)
         check("recovery: Check Filesystem reads every file without errors",
               found and int(found.group(1)) > 50 and found.group(2) == "0", m.log()[-300:])
-        click(m, 660, 336)
+        click(m, 660, 340)
+        check("recovery: Roll Back Update reports when nothing is kept", m.wait_for(r"recovery: rollback nothing", 10),
+              m.log()[-300:])
+        click(m, 660, 480)
         check("recovery: Export System Log saves the kernel log",
               m.wait_for(r"recovery: saved /home/rabeya100x/Documents/system-log.txt", 10), m.log()[-300:])
         out = shell(m, "grep Kernel Documents/system-log.txt")
         check("recovery: the saved log has the boot messages", "Kernel initialized" in out, out)
 
         open_app(m, "Settings")
-        click(m, 650, 226)
-        click(m, 895, 505)
+        click(m, 646, 320)
+        click(m, 935, 495)
         check("settings: Save writes /etc/config", m.wait_for(r"notify: Settings saved", 10), m.log()[-300:])
         out = shell(m, "cat /etc/config")
         check("settings: the theme is saved and other keys are kept",
