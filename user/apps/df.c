@@ -12,6 +12,6 @@ int main(void) {
         printf("%-8s %-7s %10lu %10lu %10lu\n", "/disk", "fat32", info.disk_total_kb,
                info.disk_total_kb - info.disk_free_kb, info.disk_free_kb);
     else
-        printf("/disk is not mounted: no virtio disk attached\n");
+        printf("/disk is not mounted: no disk attached\n");
     return 0;
 }

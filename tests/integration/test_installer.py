@@ -4,6 +4,8 @@ import subprocess
 import time
 from harness import Machine, check, PROMPT
 
+harness_check = check
+
 WELCOME_INSTALL = (835, 348)
 NEXT = (930, 512)
 AGREE = (500, 325)
@@ -46,12 +48,20 @@ def host_checks(disk):
 
 
 def run():
+    run_on("virtio")
+    run_on("nvme")
+
+
+def run_on(bus):
+    global check
+    plain = harness_check
+    check = plain if bus == "virtio" else (lambda name, ok, detail="": plain(name.replace(":", " (nvme):", 1), ok, detail))
     folder = os.path.dirname(os.path.abspath(__file__))
-    disk = os.path.join(folder, "..", "..", "build", "install-test.img")
+    disk = os.path.join(folder, "..", "..", "build", "install-test-%s.img" % bus)
     with open(disk, "wb") as f:
         f.truncate(64 * 1024 * 1024)
 
-    m = Machine(disk=disk)
+    m = Machine(disk=disk, disk_bus=bus)
     try:
         if not check("installer: live boot with an empty disk", m.boot()):
             return
@@ -95,7 +105,7 @@ def run():
 
     host_checks(disk)
 
-    m = Machine(disk=disk, cdrom=False)
+    m = Machine(disk=disk, cdrom=False, disk_bus=bus)
     try:
         ok = m.wait_for(r"login: greeter ready", 90)
         check("installed: the disk boots with UEFI without the ISO", ok and "installed=on" in m.log(), m.log()[-600:])
@@ -124,7 +134,7 @@ def run():
     finally:
         m.stop()
 
-    m = Machine(disk=disk, cdrom=False)
+    m = Machine(disk=disk, cdrom=False, disk_bus=bus)
     try:
         m.wait_for(r"login: greeter ready", 90)
         time.sleep(0.5)

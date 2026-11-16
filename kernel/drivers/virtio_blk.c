@@ -26,13 +26,17 @@ static mutex_t lock;
 static uint64_t req_phys, buf_phys;
 static struct virtio_irq irq;
 static int irq_announced;
+static struct disk disk;
+
+static int disk_read(struct disk *d, uint64_t lba, uint32_t count, void *buf);
+static int disk_write(struct disk *d, uint64_t lba, uint32_t count, const void *buf);
 
 static void blk_irq(struct regs *r) {
     (void)r;
     virtio_irq_handle(&irq);
 }
 
-int blk_init(void) {
+int virtio_blk_probe(void) {
     struct pci_device d;
     if (!pci_find(0x1AF4, 0x1001, &d))
         return -1;
@@ -56,20 +60,13 @@ int blk_init(void) {
     virtio_ready(iobase);
     capacity = inl(iobase + VIRTIO_CONFIG) | ((uint64_t)inl(iobase + VIRTIO_CONFIG + 4) << 32);
     present = 1;
-    kprintf("[OK] Disk: virtio-blk, %lu MB", capacity * SECTOR_SIZE / (1024 * 1024));
-    if (irq.line >= 0)
-        kprintf(", IRQ %d\n", irq.line);
-    else
-        kprintf(", polling\n");
-    return 0;
-}
-
-int blk_present(void) {
-    return present;
-}
-
-uint64_t blk_sectors(void) {
-    return capacity;
+    strcpy(disk.name, "vda");
+    strcpy(disk.model, "VirtIO Disk");
+    disk.bus = irq.line >= 0 ? "virtio" : "virtio (polling)";
+    disk.sectors = capacity;
+    disk.read = disk_read;
+    disk.write = disk_write;
+    return blk_register(&disk);
 }
 
 static int transfer(uint32_t type, uint64_t lba, uint32_t count) {
@@ -124,10 +121,12 @@ static int rw(uint32_t type, uint64_t lba, uint32_t count, uint8_t *buf) {
     return r;
 }
 
-int blk_read(uint64_t lba, uint32_t count, void *buf) {
+static int disk_read(struct disk *d, uint64_t lba, uint32_t count, void *buf) {
+    (void)d;
     return rw(REQ_IN, lba, count, buf);
 }
 
-int blk_write(uint64_t lba, uint32_t count, const void *buf) {
+static int disk_write(struct disk *d, uint64_t lba, uint32_t count, const void *buf) {
+    (void)d;
     return rw(REQ_OUT, lba, count, (uint8_t *)buf);
 }

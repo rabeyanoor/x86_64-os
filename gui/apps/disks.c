@@ -113,9 +113,11 @@ static void device_card(struct surface *s, int x, int y, int w, int index, int s
         return;
     }
     size_text(a, sizeof a, blk_sectors() / 2);
-    ksnprintf(line, sizeof line, "VirtIO Disk  %s", a);
+    ksnprintf(line, sizeof line, "%s  %s", blk_model(), a);
     ui_title(s, x + 68, y + 14, line);
-    gfx_text(s, x + 68, y + 36, gpt_present() ? "/dev/vda, GPT" : "/dev/vda, no partition table", UI_DIM);
+    ksnprintf(line, sizeof line, "%s%s, %s", blk_bus(), blk_count() > 1 ? " (first of several)" : "",
+              gpt_present() ? "GPT" : "no partition table");
+    gfx_text(s, x + 68, y + 36, line, UI_DIM);
     gfx_text(s, x + w - 90, y + 14, st.healthy ? "Healthy" : "Errors", st.healthy ? UI_GOOD : UI_BAD);
     if (fat_mounted() && fat_total_kb()) {
         uint64_t used = fat_total_kb() - fat_free_kb();

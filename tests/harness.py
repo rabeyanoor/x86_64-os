@@ -38,7 +38,7 @@ def make_disk(path):
 
 
 class Machine:
-    def __init__(self, disk=None, network=False, hostfwd=None, qmp=False, cdrom=True):
+    def __init__(self, disk=None, network=False, hostfwd=None, qmp=False, cdrom=True, disk_bus="virtio"):
         self.dir = tempfile.mkdtemp(prefix="x86_64-os-test-")
         self.serial = os.path.join(self.dir, "serial.log")
         self.sock_path = os.path.join(self.dir, "monitor.sock")
@@ -53,8 +53,9 @@ class Machine:
         if qmp:
             args += ["-qmp", "unix:" + self.qmp_path + ",server,nowait"]
         if disk:
-            args += ["-drive", "file=%s,if=none,format=raw,id=disk0" % disk,
-                     "-device", "virtio-blk-pci,drive=disk0"]
+            device = {"virtio": "virtio-blk-pci,drive=disk0", "ahci": "ide-hd,drive=disk0,bus=ide.1",
+                      "nvme": "nvme,drive=disk0,serial=x86os0001"}[disk_bus]
+            args += ["-drive", "file=%s,if=none,format=raw,id=disk0" % disk, "-device", device]
         if network:
             netdev = "user,id=net0"
             if hostfwd:

@@ -66,9 +66,9 @@ static void log_line(const char *text) {
 static void disk_label(char *out, int size) {
     uint64_t mb = blk_sectors() / 2048;
     if (mb >= 10240)
-        ksnprintf(out, size, "VirtIO disk, %lu GB", mb / 1024);
+        ksnprintf(out, size, "%s, %lu GB", blk_model(), mb / 1024);
     else
-        ksnprintf(out, size, "VirtIO disk, %lu MB", mb);
+        ksnprintf(out, size, "%s, %lu MB", blk_model(), mb);
 }
 
 static int valid_user(const char *u) {
@@ -434,8 +434,9 @@ static void installer_draw(struct window *w, struct surface *s, int x, int y) {
             disk_label(line, sizeof line);
             ui_title(s, px + 70, py + 48, line);
             uint64_t s0, c0;
-            gfx_text(s, px + 70, py + 70, gpt_first_partition(&s0, &c0) == 0 ? "/dev/vda, has a GPT partition table"
-                     : "/dev/vda", UI_DIM);
+            ksnprintf(line, sizeof line, "%s, %s", blk_bus(),
+                      gpt_first_partition(&s0, &c0) == 0 ? "has a GPT partition table" : "no partition table");
+            gfx_text(s, px + 70, py + 70, line, UI_DIM);
             ui_check(s, px + pw - 30, py + 66, 10, ui_accent());
             gfx_text(s, px, py + 124, "Installation type", UI_TEXT);
             radio(s, px, py + 150, "Erase the disk and install x86_64-os", 1, 1);

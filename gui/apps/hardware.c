@@ -42,7 +42,8 @@ static void detect(void) {
 
     items[i].name = "Storage";
     if (blk_present()) {
-        ksnprintf(items[i].detail, sizeof items[i].detail, "virtio disk, %lu MB", blk_sectors() / 2048);
+        ksnprintf(items[i].detail, sizeof items[i].detail, "%s (%s), %lu MB", blk_model(), blk_bus(),
+                  blk_sectors() / 2048);
         items[i].state = WORKS;
     } else if (pci_count_class(0x01)) {
         strcpy(items[i].detail, "disk controller found, no driver yet");
