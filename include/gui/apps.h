@@ -19,3 +19,6 @@ struct window *about_create(int x, int y);
 struct window *help_create(int x, int y);
 void updates_check_now(void);
 int installer_repair_boot(char *msg, int size);
+struct window *viewer_create(int x, int y);
+void viewer_open(const char *path);
+void viewer_launch(void);

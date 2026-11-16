@@ -135,7 +135,11 @@ build/initrd/var/pkg/%.pkg: user/packages/%/package.txt $$(wildcard user/package
 $(PKGINDEX): $(PKGFILES) scripts/mkindex.py
 	python3 scripts/mkindex.py build/initrd/var/pkg $@
 
-$(INITRD): $(UPROGS) $(UFILES) $(PKGFILES) $(PKGINDEX)
+build/initrd/usr/share/backgrounds/lake.png: build/gen/wallpaper.png
+	@mkdir -p $(dir $@)
+	cp $< $@
+
+$(INITRD): $(UPROGS) $(UFILES) $(PKGFILES) $(PKGINDEX) build/initrd/usr/share/backgrounds/lake.png
 	tar --format=ustar --owner=0 --group=0 -C build/initrd -cf $@ .
 
 $(LIMINE)/limine:

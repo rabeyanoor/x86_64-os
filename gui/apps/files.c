@@ -1,4 +1,5 @@
 #include <gui/apps.h>
+#include <gui/image.h>
 #include <gui/window_manager.h>
 #include <gui/ui.h>
 #include <gui/session.h>
@@ -314,6 +315,8 @@ static void files_click(struct window *w, int x, int y) {
     if (f->selected == idx) {
         if (d.type == DT_DIR) {
             open_dir(f, full, 1);
+        } else if (d.type == DT_FILE && image_is_supported(d.name)) {
+            viewer_open(full);
         } else if (d.type == DT_FILE) {
             const char *argv[] = { "editor", full };
             if (process_spawn_as("/bin/editor", 2, argv, (int)session_uid(), session_home()) < 0)
