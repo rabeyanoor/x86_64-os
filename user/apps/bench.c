@@ -87,7 +87,7 @@ int main(void) {
             volatile uint64_t x = 0;
             for (uint64_t j = 0; j < 4000000; j++)
                 x += j;
-            exit(0);
+            exit((int)(x & 0));
         }
     }
     for (int i = 0; i < 4; i++)

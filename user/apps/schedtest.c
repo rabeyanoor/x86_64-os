@@ -29,7 +29,7 @@ static int spinner(int cpu_ms) {
         while (cpu_of(getpid()) < (uint64_t)cpu_ms)
             for (int i = 0; i < 20000; i++)
                 x++;
-        exit(0);
+        exit((int)(x & 0));
     }
     return pid;
 }

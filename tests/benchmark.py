@@ -60,7 +60,7 @@ def main():
     table = "\n".join(lines)
     print(table)
     qemu = subprocess.run([harness.QEMU, "--version"], capture_output=True, text=True).stdout.splitlines()
-    with open(os.path.join(os.path.dirname(HERE), "docs", "benchmarks.md"), "w") as f:
+    with open(os.path.join(os.path.dirname(HERE), "build", "benchmarks.md"), "w") as f:
         f.write("# Benchmarks\n\n")
         f.write("Measured with `make bench`: %d boots of the same ISO, each running the `bench` program.\n\n" % runs)
         f.write("Configuration: %s, `-M q35 -m 512M`, TCG (no KVM), 64 MB FAT32 virtio disk.\n" % (qemu[0] if qemu else "QEMU"))

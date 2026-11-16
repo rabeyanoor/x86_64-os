@@ -1,4 +1,7 @@
-CC      ?= gcc
+ifeq ($(origin CC),default)
+CC := $(if $(shell command -v x86_64-elf-gcc 2>/dev/null),x86_64-elf-gcc,gcc)
+endif
+HOSTCC  ?= cc
 NASM    ?= nasm
 QEMU    ?= qemu-system-x86_64
 ISO     := x86_64-os.iso
@@ -45,11 +48,28 @@ INITRD := build/initrd.tar
 PKGS := $(notdir $(wildcard user/packages/*))
 PKGFILES := $(patsubst %,build/initrd/var/pkg/%.pkg,$(PKGS))
 
-.PHONY: all kernel user iso disk run run-bios debug test bench clean distclean
+.PHONY: all kernel user desktop installer live-rootfs iso disk run run-bios debug test bench release toolchain-check \
+        clean distclean
 
 all: iso
 kernel: $(KERNEL)
+desktop: $(KERNEL)
+installer: $(KERNEL)
 user: $(INITRD)
+live-rootfs: $(INITRD)
+
+toolchain-check:
+	@ok=1; for t in $(CC) $(NASM) $(QEMU) xorriso mkfs.fat python3 curl tar; do \
+	    if command -v $$t >/dev/null 2>&1; then printf '  ok       %s\n' $$t; \
+	    else printf '  missing  %s\n' $$t; ok=0; fi; done; \
+	if [ $$ok = 1 ]; then echo "toolchain complete"; else echo "install the missing tools (see README)"; exit 1; fi
+
+release: $(ISO)
+	@mkdir -p build/release
+	cp $(ISO) build/release/
+	cd build/release && python3 -c "import hashlib,sys; d=open('$(ISO)','rb').read(); \
+	    open('SHA256SUMS','w').write(hashlib.sha256(d).hexdigest()+'  $(ISO)\n')"
+	@cat build/release/SHA256SUMS
 iso: $(ISO)
 disk: $(DISK)
 
@@ -115,7 +135,7 @@ $(LIMINE)/limine:
 	@mkdir -p build
 	curl -fL $(LIMINE_URL) | tar -xz -C build
 	rm -rf $(LIMINE) && mv build/limine-binary $(LIMINE)
-	$(MAKE) -C $(LIMINE)
+	$(MAKE) -C $(LIMINE) CC=$(HOSTCC)
 
 $(OVMF):
 	@mkdir -p build
@@ -143,7 +163,7 @@ debug: $(ISO) $(DISK)
 	@echo "QEMU is waiting for gdb: gdb $(KERNEL) -ex 'target remote :1234'"
 	$(QEMU) $(QEMUFLAGS) -cdrom $(ISO) -boot d -s -S
 
-test: $(ISO)
+test: $(ISO) $(OVMF)
 	python3 tests/run_tests.py
 
 bench: $(ISO)

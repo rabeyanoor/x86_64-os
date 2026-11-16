@@ -28,13 +28,12 @@ int main(int argc, char **argv) {
         return 1;
     }
     char buf[1024];
-    int64_t n, total = 0;
+    int64_t n;
     while ((n = read(in, buf, sizeof buf)) > 0) {
         if (write(out, buf, n) != n) {
             printf("cp: write failed\n");
             break;
         }
-        total += n;
     }
     close(in);
     close(out);
