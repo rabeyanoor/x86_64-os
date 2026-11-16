@@ -1,3 +1,4 @@
 name=guess
 version=1.0
 description=Number guessing game
+category=Games

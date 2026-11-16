@@ -1,3 +1,4 @@
 name=banner
 version=1.0
 description=Print text in large letters using the system font
+category=Utilities

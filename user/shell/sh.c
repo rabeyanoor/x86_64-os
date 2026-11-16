@@ -147,7 +147,8 @@ static void help(void) {
     puts("  passwd      Change a password: passwd, passwd <user>");
     puts("  useradd     Add a user (as root): useradd [-a] <name>");
     puts("  login       Log in as another user (as root)");
-    puts("  pkg         Package manager: pkg list | install | remove | info");
+    puts("  xpm         Package manager: search | install | remove | update | upgrade | verify");
+    puts("  pkg         Short form of xpm (list | install | remove | info)");
     puts("  sleep       Wait: sleep <seconds> (add & to run in background)");
     puts("  reboot      Restart system");
     puts("  shutdown    Power off");

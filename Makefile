@@ -42,11 +42,12 @@ ULDFLAGS := -nostdlib -static -no-pie -Wl,--gc-sections -Wl,--build-id=none \
             -Wl,-z,noexecstack -T user/linker.ld
 ULIBSRCS := $(wildcard user/libc/*.c) $(wildcard user/gui/*.c)
 ULIB := build/user/crt0.o $(patsubst user/%.c,build/user/%.o,$(ULIBSRCS)) build/user/gen/font.o
-UPROGS := $(patsubst user/apps/%.c,build/initrd/bin/%,$(wildcard user/apps/*.c)) build/initrd/bin/shell
+UPROGS := $(patsubst user/apps/%.c,build/initrd/bin/%,$(wildcard user/apps/*.c)) build/initrd/bin/shell build/initrd/bin/pkg
 UFILES := $(patsubst user/rootfs/%,build/initrd/%,$(shell find user/rootfs -type f))
 INITRD := build/initrd.tar
 PKGS := $(notdir $(wildcard user/packages/*))
 PKGFILES := $(patsubst %,build/initrd/var/pkg/%.pkg,$(PKGS))
+PKGINDEX := build/initrd/var/pkg/INDEX
 
 .PHONY: all kernel user desktop installer live-rootfs iso disk run run-bios debug test bench release toolchain-check \
         clean distclean
@@ -117,6 +118,9 @@ build/initrd/bin/%: build/user/apps/%.o $(ULIB) user/linker.ld
 	@mkdir -p $(dir $@)
 	$(CC) $(UCFLAGS) $(ULDFLAGS) $(ULIB) $< -o $@
 
+build/initrd/bin/pkg: build/initrd/bin/xpm
+	cp $< $@
+
 build/initrd/%: user/rootfs/%
 	@mkdir -p $(dir $@)
 	cp $< $@
@@ -128,7 +132,10 @@ build/initrd/var/pkg/%.pkg: user/packages/%/package.txt $$(wildcard user/package
 	cp $< build/pkg/$*/MANIFEST
 	tar --format=ustar --owner=0 --group=0 -C build/pkg/$* -cf $@ MANIFEST bin/$*
 
-$(INITRD): $(UPROGS) $(UFILES) $(PKGFILES)
+$(PKGINDEX): $(PKGFILES) scripts/mkindex.py
+	python3 scripts/mkindex.py build/initrd/var/pkg $@
+
+$(INITRD): $(UPROGS) $(UFILES) $(PKGFILES) $(PKGINDEX)
 	tar --format=ustar --owner=0 --group=0 -C build/initrd -cf $@ .
 
 $(LIMINE)/limine:
