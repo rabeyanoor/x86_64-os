@@ -60,9 +60,8 @@ void ui_field(struct surface *s, int x, int y, int w, const char *text, const ch
     else if (hint)
         ui_text_fit(s, x + 10, y + 7, w - 24, hint, UI_DIM);
     if (focused) {
-        int n = text ? (int)strlen(text) : 0;
-        int max = (w - 24) / 8;
-        gfx_fill(s, x + 10 + (n < max ? n : max) * 8, y + 6, 2, 18, ui_accent());
+        int cw = text ? gfx_text_width(text) : 0;
+        gfx_fill(s, x + 10 + (cw < w - 24 ? cw : w - 24), y + 6, 2, 18, ui_accent());
     }
 }
 
@@ -225,47 +224,73 @@ void ui_file(struct surface *s, int x, int y, int size) {
 }
 
 void ui_title(struct surface *s, int x, int y, const char *text) {
-    gfx_text(s, x, y, text, UI_TEXT);
-    gfx_text(s, x + 1, y, text, UI_TEXT);
+    gfx_text_bold(s, x, y, text, UI_TEXT);
+}
+
+static int fit_length(const char *text, int max_w, int *dots) {
+    int n = (int)strlen(text);
+    *dots = 0;
+    if (gfx_text_width(text) <= max_w)
+        return n;
+    int limit = max_w - gfx_text_width("..");
+    char buf[128];
+    int k = 0, w = 0;
+    while (k < n && k < (int)sizeof buf - 1) {
+        buf[k] = text[k];
+        buf[k + 1] = 0;
+        int nw = gfx_text_width(buf);
+        if (nw > limit)
+            break;
+        w = nw;
+        k++;
+    }
+    (void)w;
+    *dots = 1;
+    return k;
 }
 
 void ui_text_fit(struct surface *s, int x, int y, int max_w, const char *text, uint32_t c) {
-    char buf[64];
-    int max = max_w / 8;
-    if (max <= 0)
+    if (max_w <= 0)
         return;
-    if (max > (int)sizeof buf - 1)
-        max = sizeof buf - 1;
-    int n = (int)strlen(text);
-    if (n <= max) {
+    int dots;
+    int k = fit_length(text, max_w, &dots);
+    if (!dots) {
         gfx_text(s, x, y, text, c);
         return;
     }
-    memcpy(buf, text, max);
-    if (max > 2)
-        buf[max - 1] = buf[max - 2] = '.';
-    buf[max] = 0;
+    char buf[132];
+    if (k > 127)
+        k = 127;
+    memcpy(buf, text, k);
+    buf[k] = '.';
+    buf[k + 1] = '.';
+    buf[k + 2] = 0;
     gfx_text(s, x, y, buf, c);
 }
 
 void ui_text_wrap(struct surface *s, int x, int y, int max_w, const char *text, uint32_t c, int lines) {
-    int per = max_w / 8;
-    if (per <= 0)
-        return;
     for (int line = 0; line < lines && *text; line++) {
-        int n = (int)strlen(text);
-        if (n <= per || line == lines - 1) {
+        if (gfx_text_width(text) <= max_w || line == lines - 1) {
             ui_text_fit(s, x, y + line * 18, max_w, text, c);
             return;
         }
-        int cut = per;
-        while (cut > 0 && text[cut] != ' ')
-            cut--;
-        if (cut == 0)
-            cut = per;
         char buf[128];
-        if (cut > (int)sizeof buf - 1)
-            cut = sizeof buf - 1;
+        int n = (int)strlen(text), cut = 0;
+        for (int k = 1; k <= n && k < (int)sizeof buf; k++) {
+            if (text[k] != ' ' && text[k] != 0)
+                continue;
+            memcpy(buf, text, k);
+            buf[k] = 0;
+            if (gfx_text_width(buf) > max_w)
+                break;
+            cut = k;
+        }
+        if (!cut) {
+            int dots;
+            cut = fit_length(text, max_w, &dots);
+            if (!cut)
+                cut = 1;
+        }
         memcpy(buf, text, cut);
         buf[cut] = 0;
         gfx_text(s, x, y + line * 18, buf, c);

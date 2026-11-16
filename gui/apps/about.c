@@ -20,7 +20,7 @@ static void about_draw(struct window *w, struct surface *s, int x, int y) {
     gfx_vgradient(s, x, y, w->w, 150, gfx_mix(UI_BG, theme_color(0), 90), UI_BG);
     gfx_star(s, x + w->w / 2, y + 58, 40, 0xFFF0A0, 0xF09628);
     const char *name = "x86_64-os";
-    gfx_text_big(s, x + (w->w - gfx_text_width(name) * 2) / 2, y + 102, name, UI_TEXT, 2);
+    gfx_text_big(s, x + (w->w - gfx_text_big_width(name, 2)) / 2, y + 102, name, UI_TEXT, 2);
     centered(s, x, w->w, y + 142, "Version " KERNEL_VERSION, UI_DIM);
     centered(s, x, w->w, y + 162, "Build. Use. Belong.", ui_accent());
     int cx = x + 30, cw = w->w - 60, cy = y + 192;

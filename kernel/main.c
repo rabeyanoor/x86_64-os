@@ -73,7 +73,7 @@ static void gui_init(void) {
     struct window *help = help_create(cx - 310, 120);
     struct window *viewer = viewer_create(cx - 380, 70);
     struct window *archive = archive_create(cx - 320, 110);
-    struct window *term = term_create(140, 56, 80, 26);
+    struct window *term = term_create(220, 56, 80, 26);
     struct window *hidden[] = { hw, files, tasks, prefs, store, updates, rescue, setup, perf, guard, disks, about, help, viewer,
                                archive };
     for (unsigned i = 0; i < sizeof hidden / sizeof *hidden; i++)

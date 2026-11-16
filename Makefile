@@ -33,7 +33,7 @@ QEMUFLAGS := -M q35 -m 1G -serial stdio -no-reboot \
              -device ich9-usb-uhci1,id=uhci -device usb-kbd,bus=uhci.0,port=1 -device usb-tablet,bus=uhci.0,port=2
 
 KSRCS := $(shell find boot kernel gui -name '*.c' -o -name '*.asm') user/libc/sha256.c
-KOBJS := $(patsubst %,build/obj/%.o,$(KSRCS)) build/obj/gen/font.c.o build/obj/gen/icons.c.o
+KOBJS := $(patsubst %,build/obj/%.o,$(KSRCS)) build/obj/gen/font.c.o build/obj/gen/icons.c.o build/obj/gen/uifont.c.o
 
 UCFLAGS := -O2 -std=gnu11 -Wall -Wextra -ffreestanding -fstack-protector-strong -mstack-protector-guard=global \
            -fno-pic -fcf-protection=none -fno-tree-loop-distribute-patterns \
@@ -89,6 +89,10 @@ build/obj/%.asm.o: %.asm
 build/gen/font.c: assets/fonts/x86_64-os-8x16.txt scripts/mkfont.py
 	@mkdir -p $(dir $@)
 	python3 scripts/mkfont.py $< $@
+
+build/gen/uifont.c: $(wildcard assets/fonts/inter-*.txt) scripts/mkglyphs.py
+	@mkdir -p $(dir $@)
+	python3 scripts/mkglyphs.py $@ assets/fonts/inter-regular.txt assets/fonts/inter-bold.txt assets/fonts/inter-large.txt
 
 build/gen/icons.c: $(wildcard assets/icons/*.txt) scripts/mkicons.py
 	@mkdir -p $(dir $@)

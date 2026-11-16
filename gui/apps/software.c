@@ -247,9 +247,9 @@ static void app_icon(struct surface *s, int x, int y, int size, const char *name
     gfx_blend(s, x + 3, y + 2, size - 6, size / 3, 0xFFFFFF, 40);
     char letter[2] = { (char)(name[0] >= 'a' && name[0] <= 'z' ? name[0] - 32 : name[0]), 0 };
     if (size >= 56)
-        gfx_text_big(s, x + size / 2 - 8, y + size / 2 - 16, letter, 0xFFFFFF, 2);
+        gfx_text_big(s, x + (size - gfx_text_big_width(letter, 2)) / 2, y + size / 2 - 16, letter, 0xFFFFFF, 2);
     else
-        gfx_text(s, x + size / 2 - 4, y + size / 2 - 8, letter, 0xFFFFFF);
+        gfx_text_bold(s, x + (size - gfx_text_bold_width(letter)) / 2, y + size / 2 - 9, letter, 0xFFFFFF);
 }
 
 static const char *action(const struct package *p, int working) {

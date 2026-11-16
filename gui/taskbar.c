@@ -402,7 +402,7 @@ void menu_draw(struct surface *back, int mx, int my) {
     gfx_fill(back, x + 41, y + 37, 5, 2, UI_GLASS_DIM);
     if (query_len) {
         gfx_text(back, x + 56, y + 25, query, UI_GLASS_TEXT);
-        gfx_fill(back, x + 56 + query_len * 8, y + 24, 2, 18, theme_color(0));
+        gfx_fill(back, x + 56 + gfx_text_width(query), y + 24, 2, 18, theme_color(0));
     } else {
         gfx_text(back, x + 56, y + 25, "Type to search applications", UI_GLASS_DIM);
     }

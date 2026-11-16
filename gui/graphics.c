@@ -1,5 +1,6 @@
 #include <gui/graphics.h>
 #include <gui/font.h>
+#include <gui/uifont.h>
 #include <lib/string.h>
 
 void gfx_clip(struct surface *s, int x, int y, int w, int h) {
@@ -48,20 +49,79 @@ void gfx_char(struct surface *s, int x, int y, char ch, uint32_t fg) {
     }
 }
 
+static void glyph(struct surface *s, int x, int y, const struct ui_font *f, const struct ui_glyph *g, uint32_t fg) {
+    const uint8_t *a = f->px + g->offset;
+    for (int gy = 0; gy < g->h; gy++) {
+        int py = y + g->y + gy;
+        if (py < s->cy0 || py >= s->cy1)
+            continue;
+        uint32_t *row = s->px + (uint64_t)py * s->w;
+        for (int gx = 0; gx < g->w; gx++) {
+            int px = x + g->x + gx;
+            uint8_t v = a[gy * g->w + gx];
+            if (!v || px < s->cx0 || px >= s->cx1)
+                continue;
+            row[px] = v == 255 ? fg : gfx_mix(row[px], fg, v);
+        }
+    }
+}
+
+static const struct ui_glyph *lookup(const struct ui_font *f, char ch) {
+    unsigned char c = (unsigned char)ch;
+    return &f->glyphs[c < 32 || c > 126 ? '?' - 32 : c - 32];
+}
+
+static int draw_font(struct surface *s, int x, int y, const char *str, uint32_t fg, const struct ui_font *f) {
+    for (; *str; str++) {
+        const struct ui_glyph *g = lookup(f, *str);
+        if (g->w)
+            glyph(s, x, y, f, g, fg);
+        x += g->advance;
+    }
+    return x;
+}
+
+static int font_width(const char *str, const struct ui_font *f) {
+    int w = 0;
+    for (; *str; str++)
+        w += lookup(f, *str)->advance;
+    return w;
+}
+
 void gfx_text(struct surface *s, int x, int y, const char *str, uint32_t fg) {
+    draw_font(s, x, y + 1, str, fg, &uifont_regular);
+}
+
+int gfx_text_width(const char *str) {
+    return font_width(str, &uifont_regular);
+}
+
+void gfx_text_bold(struct surface *s, int x, int y, const char *str, uint32_t fg) {
+    draw_font(s, x, y + 1, str, fg, &uifont_bold);
+}
+
+int gfx_text_bold_width(const char *str) {
+    return font_width(str, &uifont_bold);
+}
+
+void gfx_text_big(struct surface *s, int x, int y, const char *str, uint32_t fg, int scale) {
+    if (scale >= 2)
+        draw_font(s, x, y, str, fg, &uifont_large);
+    else
+        gfx_text(s, x, y, str, fg);
+}
+
+int gfx_text_big_width(const char *str, int scale) {
+    return scale >= 2 ? font_width(str, &uifont_large) : gfx_text_width(str);
+}
+
+void gfx_mono(struct surface *s, int x, int y, const char *str, uint32_t fg) {
     for (; *str; str++, x += 8)
         gfx_char(s, x, y, *str, fg);
 }
 
-void gfx_text_big(struct surface *s, int x, int y, const char *str, uint32_t fg, int scale) {
-    for (; *str; str++, x += 8 * scale) {
-        unsigned char c = (unsigned char)*str;
-        const uint8_t *g = font_glyph(c < 32 || c > 126 ? '?' : (char)c);
-        for (int gy = 0; gy < 16; gy++)
-            for (int gx = 0; gx < 8; gx++)
-                if (g[gy] & (0x80 >> gx))
-                    gfx_fill(s, x + gx * scale, y + gy * scale, scale, scale, fg);
-    }
+int gfx_mono_width(const char *str) {
+    return (int)strlen(str) * 8;
 }
 
 void gfx_vgradient(struct surface *s, int x, int y, int w, int h, uint32_t top, uint32_t bottom) {
@@ -192,10 +252,6 @@ void gfx_star(struct surface *s, int cx, int cy, int r, uint32_t inner, uint32_t
             int t = (ax + ay) * 255 / (r + 1);
             s->px[py * s->w + px] = mix(inner, outer, t > 255 ? 255 : t);
         }
-}
-
-int gfx_text_width(const char *str) {
-    return 8 * (int)strlen(str);
 }
 
 void gfx_text_shadow(struct surface *s, int x, int y, const char *str, uint32_t fg) {

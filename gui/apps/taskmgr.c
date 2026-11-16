@@ -48,7 +48,7 @@ static void taskmgr_draw(struct window *w, struct surface *s, int x, int y) {
     ui_background(s, x, y, w->w, w->h);
     gfx_fill(s, x, y, w->w, TOP - 4, UI_SIDE);
     gfx_fill(s, x, y + TOP - 5, w->w, 1, UI_LINE);
-    gfx_text(s, x + 8, y + 3, "PID  PROCESS      STATE       CPU   MEM", UI_DIM);
+    gfx_mono(s, x + 8, y + 3, "PID  PROCESS      STATE       CPU   MEM", UI_DIM);
     for (int i = 0; i < t->n; i++) {
         struct proc_info *p = &t->now[t->n - 1 - i];
         int ry = y + TOP + i * ROW_H;
@@ -57,7 +57,7 @@ static void taskmgr_draw(struct window *w, struct surface *s, int x, int y) {
         char line[80];
         ksnprintf(line, sizeof line, "%-4d %-12s %-10s %3lu%% %4lu KB", p->pid, p->name,
                   p->state >= 0 && p->state <= 5 ? names[p->state] : "?", t->pct[t->n - 1 - i], p->mem_kb);
-        gfx_text(s, x + 8, ry, line, p->pid == t->selected ? 0xFFFFFF : UI_TEXT);
+        gfx_mono(s, x + 8, ry, line, p->pid == t->selected ? 0xFFFFFF : UI_TEXT);
     }
     struct sched_stats st;
     sched_get_stats(&st);

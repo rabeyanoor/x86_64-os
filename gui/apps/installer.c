@@ -365,7 +365,7 @@ static void text_field(struct surface *s, int x, int y, int w, int i) {
         gfx_text(s, x + 10, y + 27, fields[i], UI_TEXT);
     }
     if (i == focus_field) {
-        int cx = i >= F_PASS ? x + 10 + len * 10 : x + 10 + len * 8;
+        int cx = i >= F_PASS ? x + 10 + len * 10 : x + 10 + gfx_text_width(fields[i]);
         gfx_fill(s, cx, y + 26, 2, 18, ui_accent());
     }
 }

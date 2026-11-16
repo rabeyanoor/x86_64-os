@@ -158,7 +158,7 @@ static void disks_draw(struct window *w, struct surface *s, int x, int y) {
         struct mount_info m;
         for (int i = 0; vfs_mount_info(i, &m) == 1 && i < 6; i++) {
             ksnprintf(line, sizeof line, "%-10s %-6s %s", m.target, m.type, m.source);
-            gfx_text(s, x + 20, py + 32 + i * 20, line, UI_TEXT);
+            gfx_mono(s, x + 20, py + 32 + i * 20, line, UI_TEXT);
         }
     }
     if (st.message[0])

@@ -108,6 +108,13 @@ static const struct topic topics[] = {
 
 static int current;
 
+static int aligned(const char *line) {
+    for (; line[0] && line[1] && line[2]; line++)
+        if (line[0] == ' ' && line[1] == ' ' && line[2] == ' ')
+            return 1;
+    return 0;
+}
+
 static void help_draw(struct window *w, struct surface *s, int x, int y) {
     ui_background(s, x, y, w->w, w->h);
     ui_sidebar(s, x, y, SIDE_W, w->h);
@@ -118,7 +125,10 @@ static void help_draw(struct window *w, struct surface *s, int x, int y) {
     int px = x + SIDE_W + 24, pw = w->w - SIDE_W - 48;
     ui_section(s, px, y + 18, pw, topics[current].title);
     for (int i = 0; topics[current].lines[i]; i++)
-        ui_text_fit(s, px, y + 56 + i * 20, pw, topics[current].lines[i], UI_TEXT);
+        if (aligned(topics[current].lines[i]))
+            gfx_mono(s, px, y + 56 + i * 20, topics[current].lines[i], UI_TEXT);
+        else
+            ui_text_fit(s, px, y + 56 + i * 20, pw, topics[current].lines[i], UI_TEXT);
 }
 
 static void help_click(struct window *w, int x, int y) {
