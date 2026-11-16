@@ -72,8 +72,10 @@ static void gui_init(void) {
     struct window *about = about_create(cx - 220, 90);
     struct window *help = help_create(cx - 310, 120);
     struct window *viewer = viewer_create(cx - 380, 70);
+    struct window *archive = archive_create(cx - 320, 110);
     struct window *term = term_create(140, 56, 80, 26);
-    struct window *hidden[] = { hw, files, tasks, prefs, store, updates, rescue, setup, perf, guard, disks, about, help, viewer };
+    struct window *hidden[] = { hw, files, tasks, prefs, store, updates, rescue, setup, perf, guard, disks, about, help, viewer,
+                               archive };
     for (unsigned i = 0; i < sizeof hidden / sizeof *hidden; i++)
         wm_hide(hidden[i]);
     wm_show(term);
@@ -95,6 +97,7 @@ static void gui_init(void) {
     app_register_window("Recovery", "recovery", rescue, CAT_SYSTEM, 0);
     app_register_window("Install", "install", setup, CAT_SYSTEM, live ? APP_DOCK | APP_DESKTOP : 0);
     app_register_action("Image Viewer", "viewer", viewer, viewer_launch, CAT_ACCESSORIES, 0);
+    app_register_action("Archive Manager", "archive", archive, archive_launch, CAT_ACCESSORIES, 0);
     app_register_action("Screenshot", "screenshot", 0, screenshot_take, CAT_ACCESSORIES, 0);
     app_register_window("Help", "help", help, CAT_ACCESSORIES, APP_DOCK);
     app_register_window("About", "about", about, CAT_SETTINGS, 0);

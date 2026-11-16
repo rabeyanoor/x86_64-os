@@ -317,6 +317,8 @@ static void files_click(struct window *w, int x, int y) {
             open_dir(f, full, 1);
         } else if (d.type == DT_FILE && image_is_supported(d.name)) {
             viewer_open(full);
+        } else if (d.type == DT_FILE && strlen(d.name) > 4 && strcmp(d.name + strlen(d.name) - 4, ".tar") == 0) {
+            archive_open(full);
         } else if (d.type == DT_FILE) {
             const char *argv[] = { "editor", full };
             if (process_spawn_as("/bin/editor", 2, argv, (int)session_uid(), session_home()) < 0)

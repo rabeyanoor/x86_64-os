@@ -22,5 +22,8 @@ int installer_repair_boot(char *msg, int size);
 struct window *viewer_create(int x, int y);
 void viewer_open(const char *path);
 void viewer_launch(void);
+struct window *archive_create(int x, int y);
+void archive_open(const char *path);
+void archive_launch(void);
 void screenshot_take(void);
 void screenshot_save(const uint32_t *px, int w, int h);
