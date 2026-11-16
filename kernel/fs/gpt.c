@@ -60,6 +60,40 @@ int gpt_first_partition(uint64_t *start, uint64_t *count) {
     return 0;
 }
 
+int gpt_partition(int index, struct gpt_part *out) {
+    uint8_t sec[SECTOR_SIZE];
+    if (index < 0 || !blk_present() || blk_read(1, 1, sec) || memcmp(sec, "EFI PART", 8) != 0)
+        return -1;
+    uint64_t table = get64(sec + 72);
+    uint32_t entries = get32(sec + 80), size = get32(sec + 84);
+    if (size < 128 || size > SECTOR_SIZE || SECTOR_SIZE % size || (uint32_t)index >= entries)
+        return -1;
+    uint32_t per = SECTOR_SIZE / size;
+    if (blk_read(table + (uint64_t)index / per, 1, sec))
+        return -1;
+    const uint8_t *e = sec + (index % per) * size;
+    static const uint8_t none[16];
+    if (memcmp(e, none, 16) == 0)
+        return -1;
+    memset(out, 0, sizeof *out);
+    out->start = get64(e + 32);
+    uint64_t last = get64(e + 40);
+    out->count = last >= out->start ? last - out->start + 1 : 0;
+    out->efi = memcmp(e, esp_type, 16) == 0;
+    for (int i = 0; i < 36; i++) {
+        uint16_t c = (uint16_t)(e[56 + i * 2] | e[57 + i * 2] << 8);
+        if (!c)
+            break;
+        out->name[i] = c < 128 ? (char)c : '?';
+    }
+    return 0;
+}
+
+int gpt_present(void) {
+    uint8_t sec[SECTOR_SIZE];
+    return blk_present() && blk_read(1, 1, sec) == 0 && memcmp(sec, "EFI PART", 8) == 0;
+}
+
 static void header(uint8_t *h, uint64_t current, uint64_t backup, uint64_t table, uint64_t disk_sectors,
                    const uint8_t guid[16], uint32_t table_crc) {
     memset(h, 0, SECTOR_SIZE);
