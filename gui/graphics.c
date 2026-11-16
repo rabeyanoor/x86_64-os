@@ -53,6 +53,17 @@ void gfx_text(struct surface *s, int x, int y, const char *str, uint32_t fg) {
         gfx_char(s, x, y, *str, fg);
 }
 
+void gfx_text_big(struct surface *s, int x, int y, const char *str, uint32_t fg, int scale) {
+    for (; *str; str++, x += 8 * scale) {
+        unsigned char c = (unsigned char)*str;
+        const uint8_t *g = font_glyph(c < 32 || c > 126 ? '?' : (char)c);
+        for (int gy = 0; gy < 16; gy++)
+            for (int gx = 0; gx < 8; gx++)
+                if (g[gy] & (0x80 >> gx))
+                    gfx_fill(s, x + gx * scale, y + gy * scale, scale, scale, fg);
+    }
+}
+
 void gfx_vgradient(struct surface *s, int x, int y, int w, int h, uint32_t top, uint32_t bottom) {
     for (int i = 0; i < h; i++) {
         int r = ((top >> 16) & 0xFF) + (((int)((bottom >> 16) & 0xFF) - (int)((top >> 16) & 0xFF)) * i) / h;

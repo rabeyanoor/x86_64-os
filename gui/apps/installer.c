@@ -9,6 +9,7 @@
 #include <kernel/boot_info.h>
 #include <drivers/virtio_blk.h>
 #include <drivers/serial.h>
+#include <net/net.h>
 #include <process/scheduler.h>
 #include <arch/power.h>
 #include <mm/heap.h>
@@ -19,10 +20,12 @@
 #define SIDE_W 170
 #define FIELDS 4
 
-enum { P_WELCOME, P_DISK, P_USER, P_SUMMARY, P_INSTALL, P_DONE, PAGES };
+enum { P_WELCOME, P_LANGUAGE, P_KEYBOARD, P_NETWORK, P_DISK, P_USER, P_SUMMARY, P_INSTALL, P_DONE, PAGES };
 enum { F_FULL, F_USER, F_PASS, F_CONFIRM };
 
-static const char *const steps_left[PAGES] = { "Welcome", "Disk", "User", "Summary", "Install", "Finish" };
+static const char *const steps_left[PAGES] = {
+    "Welcome", "Language", "Keyboard", "Network", "Disk", "User", "Summary", "Install", "Finish",
+};
 static const char *const work_steps[] = {
     "Creating the partition table", "Formatting the EFI partition", "Copying the boot loader",
     "Copying the system", "Creating the user", "Verifying the files",
@@ -36,6 +39,7 @@ static int focus_field;
 static char error[96];
 static int agreed;
 static volatile int step, percent, running, failed;
+static char key_test[40];
 static char fail_reason[96];
 
 struct copy {
@@ -190,8 +194,11 @@ static int write_accounts(void) {
     ksnprintf(buf, 1024, "root:!\n%s:$5$%s$%s\n", user, salt, digest);
     res |= write_text("/disk/x86_64-os/etc/shadow", buf);
     int h = settings.tz_minutes / 60;
-    ksnprintf(buf, 1024, "hostname=%s\ntimezone=UTC%s%d\nscheduler=rr\nquantum_ms=10\ntheme=%s\n", settings.hostname,
-              h >= 0 ? "+" : "-", h >= 0 ? h : -h, theme_name(settings.theme));
+    ksnprintf(buf, 1024,
+              "hostname=%s\ntimezone=UTC%s%d\nscheduler=rr\nquantum_ms=10\ntheme=%s\nmode=%s\nlanguage=%s\n"
+              "keyboard=%s\nautoupdate=on\n",
+              settings.hostname, h >= 0 ? "+" : "-", h >= 0 ? h : -h, theme_name(settings.theme),
+              mode_name(settings.mode), settings.language, settings.keyboard);
     res |= write_text("/disk/x86_64-os/etc/config", buf);
     kfree(buf);
     return res;
@@ -297,22 +304,53 @@ static void install_thread(void *arg) {
     wm_dirty();
 }
 
+int installer_repair_boot(char *msg, int size) {
+    struct dirent st;
+    if (!fat_mounted() || vfs_stat("/disk/EFI/BOOT", &st) || st.type != DT_DIR) {
+        ksnprintf(msg, size, "no installed system on /disk");
+        return -1;
+    }
+    vfs_mkdir("/disk/boot", UID_ROOT);
+    vfs_mkdir("/disk/boot/limine", UID_ROOT);
+    if (write_text("/disk/boot/limine/limine.conf", limine_conf)) {
+        ksnprintf(msg, size, "could not write the boot menu");
+        return -1;
+    }
+    int restored = 0;
+    for (int i = 0; i < COPIES; i++) {
+        uint64_t size_b;
+        const void *data = boot_module(copies[i].module, &size_b);
+        if (!data)
+            continue;
+        if (write_blob(copies[i].target, data, size_b) || verify(copies[i].target, size_b, crc32(data, size_b))) {
+            ksnprintf(msg, size, "could not restore %s", copies[i].target);
+            return -1;
+        }
+        restored++;
+    }
+    int ok = vfs_stat("/disk/EFI/BOOT/BOOTX64.EFI", &st) == 0 && vfs_stat("/disk/boot/kernel.elf", &st) == 0;
+    ksnprintf(msg, size, ok ? "boot menu rewritten, %d files restored and verified"
+                            : "boot menu rewritten; start from the USB stick to restore missing files (%d)", restored);
+    log_line(msg);
+    return ok ? 0 : -1;
+}
+
 static void steps_sidebar(struct surface *s, int x, int y, int h) {
     ui_sidebar(s, x, y, SIDE_W, h);
     gfx_star(s, x + 30, y + 26, 14, 0xFFF0A0, 0xF09628);
     gfx_text(s, x + 52, y + 18, "Installer", UI_TEXT);
     for (int i = 0; i < PAGES; i++) {
-        uint32_t dot = i < page ? UI_GOOD : i == page ? ui_accent() : 0x3A4466;
+        uint32_t dot = i < page ? UI_GOOD : i == page ? ui_accent() : UI_MUTED;
         ui_side_item(s, x, y + 60 + i * 32, SIDE_W, steps_left[i], dot, i == page);
     }
 }
 
 static void radio(struct surface *s, int x, int y, const char *label, int on, int enabled) {
-    gfx_circle(s, x + 8, y + 8, 8, enabled ? UI_TEXT : 0x3A4466);
-    gfx_circle(s, x + 8, y + 8, 6, UI_BG);
-    if (on)
-        gfx_circle(s, x + 8, y + 8, 4, ui_accent());
-    gfx_text(s, x + 26, y, label, enabled ? UI_TEXT : 0x5A6488);
+    ui_radio(s, x, y, label, on, enabled);
+}
+
+static void ip_text(uint32_t ip, char *out, int size) {
+    ksnprintf(out, size, "%u.%u.%u.%u", ip >> 24, (ip >> 16) & 255, (ip >> 8) & 255, ip & 255);
 }
 
 static void text_field(struct surface *s, int x, int y, int w, int i) {
@@ -334,8 +372,8 @@ static void text_field(struct surface *s, int x, int y, int w, int i) {
 
 static void nav(struct surface *s, int x, int y, int w, int h, const char *next, int next_on) {
     ui_button(s, x + w - 230, y + h - 50, 100, 32, "Back", 0);
-    gfx_round(s, x + w - 120, y + h - 50, 100, 32, 8, next_on ? ui_accent() : 0x2A3356, 255);
-    gfx_text(s, x + w - 70 - gfx_text_width(next) / 2, y + h - 42, next, next_on ? 0xFFFFFF : 0x6A7498);
+    gfx_round(s, x + w - 120, y + h - 50, 100, 32, 8, next_on ? ui_accent() : UI_TRACK, 255);
+    gfx_text(s, x + w - 70 - gfx_text_width(next) / 2, y + h - 42, next, next_on ? 0xFFFFFF : UI_DIM);
 }
 
 static void installer_draw(struct window *w, struct surface *s, int x, int y) {
@@ -349,8 +387,42 @@ static void installer_draw(struct window *w, struct surface *s, int x, int y) {
         ui_title(s, px + (pw - gfx_text_width(t)) / 2, py + 120, t);
         t = "A simple and safe way to put x86_64-os on this computer.";
         gfx_text(s, px + (pw - gfx_text_width(t)) / 2, py + 146, t, UI_DIM);
-        ui_button(s, px + pw / 2 - 200, py + 200, 180, 36, "Keep trying it", 0);
+        ui_button(s, px + pw / 2 - 200, py + 200, 180, 36, "Try x86_64-os", 0);
         ui_button(s, px + pw / 2 + 20, py + 200, 180, 36, "Install x86_64-os", 1);
+        t = "Read the installation guide in the Help app.";
+        gfx_text(s, px + (pw - gfx_text_width(t)) / 2, py + 260, t, UI_DIM);
+    } else if (page == P_LANGUAGE) {
+        ui_title(s, px, py, "Choose your language");
+        radio(s, px, py + 40, "English (United States)", 1, 1);
+        radio(s, px, py + 68, "Bengali (planned for a later release)", 0, 0);
+        gfx_text(s, px, py + 112, "The language can be changed later in Settings.", UI_DIM);
+        nav(s, x, y, w->w, w->h, "Next", 1);
+    } else if (page == P_KEYBOARD) {
+        ui_title(s, px, py, "Keyboard layout");
+        radio(s, px, py + 40, "English (US)", 1, 1);
+        radio(s, px, py + 68, "Bengali (Bijoy), planned", 0, 0);
+        gfx_text(s, px, py + 112, "Type here to test your keyboard:", UI_DIM);
+        ui_field(s, px, py + 134, pw, key_test, "Type something...", 1);
+        nav(s, x, y, w->w, w->h, "Next", 1);
+    } else if (page == P_NETWORK) {
+        ui_title(s, px, py, "Network");
+        ui_card(s, px, py + 34, pw, 74);
+        gfx_circle(s, px + 24, py + 58, 9, net_cfg.up ? UI_GOOD : UI_MUTED);
+        gfx_text(s, px + 44, py + 48, "Wired (Ethernet)", UI_TEXT);
+        if (net_cfg.up) {
+            ip_text(net_cfg.ip, line, sizeof line);
+            char status[64];
+            ksnprintf(status, sizeof status, "Connected, address %s", line);
+            gfx_text(s, px + 44, py + 70, status, UI_GOOD);
+        } else {
+            gfx_text(s, px + 44, py + 70, "Not connected", UI_DIM);
+        }
+        ui_card(s, px, py + 120, pw, 56);
+        gfx_circle(s, px + 24, py + 148, 9, UI_MUTED);
+        gfx_text(s, px + 44, py + 132, "Wi-Fi", UI_TEXT);
+        gfx_text(s, px + 44, py + 152, "No Wi-Fi adapter was found.", UI_DIM);
+        gfx_text(s, px, py + 196, "A connection is optional: x86_64-os installs offline.", UI_DIM);
+        nav(s, x, y, w->w, w->h, "Next", 1);
     } else if (page == P_DISK) {
         ui_title(s, px, py, "Select the installation disk");
         if (!blk_present()) {
@@ -439,7 +511,9 @@ static void go(int p) {
 }
 
 static void next(void) {
-    if (page == P_DISK && blk_present())
+    if (page >= P_LANGUAGE && page <= P_NETWORK)
+        go(page + 1);
+    else if (page == P_DISK && blk_present())
         go(P_USER);
     else if (page == P_USER && check_user_page())
         go(P_SUMMARY);
@@ -459,7 +533,7 @@ static void installer_click(struct window *w, int x, int y) {
         if (ui_hit(x, y, px + pw / 2 - 200, py + 200, 180, 36))
             wm_hide(w);
         if (ui_hit(x, y, px + pw / 2 + 20, py + 200, 180, 36))
-            go(P_DISK);
+            go(P_LANGUAGE);
     } else if (page == P_DONE) {
         if (ui_hit(x, y, px + pw / 2 - 200, py + 220, 180, 36))
             wm_hide(w);
@@ -484,6 +558,17 @@ static void installer_click(struct window *w, int x, int y) {
 
 static void installer_key(struct window *w, int key) {
     (void)w;
+    if (page == P_KEYBOARD && key != '\n') {
+        int len = (int)strlen(key_test);
+        if (key == '\b' && len)
+            key_test[len - 1] = 0;
+        else if (key >= 32 && key < 127 && len < (int)sizeof key_test - 1) {
+            key_test[len] = (char)key;
+            key_test[len + 1] = 0;
+        }
+        wm_dirty();
+        return;
+    }
     if (page != P_USER) {
         if (key == '\n')
             next();
@@ -509,7 +594,7 @@ static void installer_key(struct window *w, int key) {
 }
 
 struct window *installer_create(int x, int y) {
-    struct window *w = wm_create("Install x86_64-os", x, y, 700, 420);
+    struct window *w = wm_create("Install x86_64-os", x, y, 720, 440);
     w->draw = installer_draw;
     w->click = installer_click;
     w->key = installer_key;

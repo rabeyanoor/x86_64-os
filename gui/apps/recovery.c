@@ -5,6 +5,7 @@
 #include <gui/notification.h>
 #include <gui/launcher.h>
 #include <fs/vfs.h>
+#include <process/process.h>
 #include <fs/fat32.h>
 #include <kernel/printk.h>
 #include <drivers/serial.h>
@@ -14,19 +15,23 @@
 #include <lib/string.h>
 
 #define LIST_X 190
-#define ROW_H  52
+#define ROW_H  46
 
 struct option {
     const char *title;
     const char *hint;
 };
 
+enum { O_SAFE, O_BOOT, O_FSCK, O_ROLLBACK, O_PASSWORD, O_SHELL, O_LOG };
+
 static const struct option options[] = {
     { "Start Safe Mode", "Restart, then pick Safe Mode in the boot menu" },
+    { "Repair Boot Loader", "Rewrite the boot menu and restore boot files" },
     { "Check Filesystem", "Read every file and folder and report errors" },
-    { "Export System Log", "Save the kernel log to your Documents folder" },
-    { "Open Recovery Shell", "Terminal for advanced repairs (su for root)" },
+    { "Roll Back Update", "Return upgraded packages to their earlier version" },
     { "Reset Password", "Run passwd <user> as root in the shell" },
+    { "Open Recovery Shell", "Terminal for advanced repairs (su for root)" },
+    { "Export System Log", "Save the kernel log to your Documents folder" },
 };
 #define OPTIONS (int)(sizeof options / sizeof *options)
 
@@ -101,6 +106,46 @@ static void export_log(void) {
     serial_write(line);
 }
 
+static int rollback_pid;
+
+static int kept_versions(void) {
+    struct dirent d;
+    int n = 0;
+    for (int i = 0; vfs_readdir("/usr/local/share/pkg/rollback", i, &d) == 1; i++) {
+        uint64_t len = strlen(d.name);
+        n += d.type == DT_FILE && len > 5 && strcmp(d.name + len - 5, ".list") == 0;
+    }
+    return n;
+}
+
+static void rollback_check(void) {
+    if (!rollback_pid)
+        return;
+    struct process *p = process_find(rollback_pid);
+    if (p && !p->exited)
+        return;
+    rollback_pid = 0;
+    int left = kept_versions();
+    ksnprintf(result, sizeof result, left ? "Roll back failed for %d package(s)" : "Packages rolled back", left);
+    char line[128];
+    ksnprintf(line, sizeof line, "recovery: rollback %s\n", left ? "failed" : "done");
+    serial_write(line);
+}
+
+static void roll_back(void) {
+    int n = kept_versions();
+    if (!n) {
+        strcpy(result, "No earlier package versions are kept.");
+        serial_write("recovery: rollback nothing\n");
+        return;
+    }
+    const char *argv[] = { "xpm", "rollback" };
+    rollback_pid = process_spawn_as("/bin/xpm", 2, argv, (int)session_uid(), session_home());
+    ksnprintf(result, sizeof result, rollback_pid > 0 ? "Rolling back %d package(s)..." : "Could not start xpm", n);
+    if (rollback_pid < 0)
+        rollback_pid = 0;
+}
+
 static void open_shell(void) {
     for (int i = 0; i < app_count(); i++)
         if (strcmp(app_get(i)->name, "Terminal") == 0)
@@ -108,18 +153,21 @@ static void open_shell(void) {
     strcpy(result, "Terminal opened. Type su to become root.");
 }
 
-static void shield(struct surface *s, int cx, int cy, uint32_t c) {
-    gfx_round(s, cx - 40, cy - 46, 80, 60, 12, c, 255);
-    ui_triangle(s, cx - 40, cy + 6, cx + 40, cy + 6, cx, cy + 52, c);
-    for (int i = 0; i < 8; i++)
-        gfx_fill(s, cx - 18 + i * 3, cy - 6 - i * 3, 6, 6, 0xFFFFFF);
-    gfx_circle(s, cx + 8, cy - 26, 8, 0xFFFFFF);
-    gfx_circle(s, cx + 8, cy - 26, 3, c);
+static int has_failure(const char *text) {
+    for (const char *p = text; *p; p++)
+        if (strncmp(p, "fail", 4) == 0 || strncmp(p, "could not", 9) == 0)
+            return 1;
+    return 0;
 }
 
 static void recovery_draw(struct window *w, struct surface *s, int x, int y) {
+    rollback_check();
     ui_background(s, x, y, w->w, w->h);
-    shield(s, x + 92, y + 110, ui_accent());
+    ui_shield(s, x + 92, y + 110, 80, ui_accent());
+    for (int i = 0; i < 8; i++)
+        gfx_fill(s, x + 74 + i * 3, y + 104 - i * 3, 6, 6, 0xFFFFFF);
+    gfx_circle(s, x + 100, y + 84, 8, 0xFFFFFF);
+    gfx_circle(s, x + 100, y + 84, 3, ui_accent());
     gfx_text(s, x + 30, y + 190, "Fix common", UI_DIM);
     gfx_text(s, x + 30, y + 208, "problems without", UI_DIM);
     gfx_text(s, x + 30, y + 226, "losing your files.", UI_DIM);
@@ -132,26 +180,39 @@ static void recovery_draw(struct window *w, struct surface *s, int x, int y) {
         gfx_text(s, x + w->w - 44, ry + 14, ">", UI_DIM);
     }
     if (result[0])
-        ui_text_fit(s, x + 20, y + w->h - 30, w->w - 40, result, UI_GOOD);
+        ui_text_fit(s, x + 20, y + w->h - 26, w->w - 40, result, has_failure(result) ? UI_BAD : UI_GOOD);
 }
 
 static void recovery_click(struct window *w, int x, int y) {
     for (int i = 0; i < OPTIONS; i++) {
         if (!ui_hit(x, y, LIST_X, 48 + i * ROW_H, w->w - LIST_X - 20, ROW_H - 6))
             continue;
-        if (i == 0) {
-            if (armed == 0)
-                power_reboot();
-            armed = 0;
-            strcpy(result, "Click Start Safe Mode again to restart now.");
+        if (i == O_SAFE || i == O_BOOT) {
+            if (armed == i) {
+                armed = -1;
+                if (i == O_SAFE)
+                    power_reboot();
+                char msg[96];
+                int r = installer_repair_boot(msg, sizeof msg);
+                ksnprintf(result, sizeof result, r ? "Boot repair failed: %s" : "Boot repair: %s", msg);
+                char line[128];
+                ksnprintf(line, sizeof line, "recovery: boot %s\n", msg);
+                serial_write(line);
+                return;
+            }
+            armed = i;
+            strcpy(result, i == O_SAFE ? "Click Start Safe Mode again to restart now."
+                                       : "Click Repair Boot Loader again to rewrite the boot files.");
             return;
         }
         armed = -1;
-        if (i == 1)
+        if (i == O_FSCK)
             check_filesystem();
-        else if (i == 2)
+        else if (i == O_LOG)
             export_log();
-        else if (i == 3)
+        else if (i == O_ROLLBACK)
+            roll_back();
+        else if (i == O_SHELL)
             open_shell();
         else
             strcpy(result, "In the shell: su, then passwd <user>.");
@@ -159,7 +220,7 @@ static void recovery_click(struct window *w, int x, int y) {
 }
 
 struct window *recovery_create(int x, int y) {
-    struct window *w = wm_create("Recovery", x, y, 600, 340);
+    struct window *w = wm_create("Recovery", x, y, 620, 400);
     w->draw = recovery_draw;
     w->click = recovery_click;
     w->resizable = 0;

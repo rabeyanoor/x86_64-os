@@ -1,6 +1,7 @@
 #include <gui/apps.h>
 #include <gui/window_manager.h>
 #include <gui/widgets.h>
+#include <gui/ui.h>
 #include <gui/notification.h>
 #include <process/process.h>
 #include <process/scheduler.h>
@@ -44,25 +45,29 @@ static void sample(struct taskmgr *t) {
 static void taskmgr_draw(struct window *w, struct surface *s, int x, int y) {
     struct taskmgr *t = w->data;
     sample(t);
-    gfx_fill(s, x, y, w->w, TOP - 4, rgb(225, 230, 238));
-    gfx_text(s, x + 8, y + 3, "PID  PROCESS      STATE       CPU   MEM", rgb(30, 40, 60));
+    ui_background(s, x, y, w->w, w->h);
+    gfx_fill(s, x, y, w->w, TOP - 4, UI_SIDE);
+    gfx_fill(s, x, y + TOP - 5, w->w, 1, UI_LINE);
+    gfx_text(s, x + 8, y + 3, "PID  PROCESS      STATE       CPU   MEM", UI_DIM);
     for (int i = 0; i < t->n; i++) {
         struct proc_info *p = &t->now[t->n - 1 - i];
         int ry = y + TOP + i * ROW_H;
         if (p->pid == t->selected)
-            gfx_fill(s, x + 4, ry - 1, w->w - 8, ROW_H, rgb(200, 215, 240));
+            gfx_round(s, x + 4, ry - 1, w->w - 8, ROW_H, 5, ui_accent(), 170);
         char line[80];
         ksnprintf(line, sizeof line, "%-4d %-12s %-10s %3lu%% %4lu KB", p->pid, p->name,
                   p->state >= 0 && p->state <= 5 ? names[p->state] : "?", t->pct[t->n - 1 - i], p->mem_kb);
-        gfx_text(s, x + 8, ry, line, rgb(20, 25, 35));
+        gfx_text(s, x + 8, ry, line, p->pid == t->selected ? 0xFFFFFF : UI_TEXT);
     }
     struct sched_stats st;
     sched_get_stats(&st);
     char line[96];
     ksnprintf(line, sizeof line, "%d processes  Scheduler: %s  Quantum: %lu ms", process_count(),
               sched_policy_name(st.policy), st.quantum_ms);
-    gfx_text(s, x + 8, y + w->h - 26, line, rgb(70, 80, 100));
-    widget_button(s, w->w - 100 + x, y + w->h - 50, 92, 22, "End task", rgb(240, 120, 110), 0);
+    gfx_fill(s, x, y + w->h - 58, w->w, 1, UI_LINE);
+    ui_text_fit(s, x + 8, y + w->h - 26, w->w - 16, line, UI_DIM);
+    gfx_round(s, x + w->w - 100, y + w->h - 50, 92, 22, 6, UI_BAD, 255);
+    gfx_text(s, x + w->w - 100 + (92 - gfx_text_width("End task")) / 2, y + w->h - 47, "End task", 0xFFFFFF);
 }
 
 static void taskmgr_click(struct window *w, int x, int y) {

@@ -5,6 +5,8 @@
 #include <lib/printf.h>
 #include <lib/string.h>
 #include <arch/io.h>
+#include <gui/settings.h>
+#include <gui/ui.h>
 
 #define MAX_NOTES 4
 #define SHOW_MS   4000
@@ -23,6 +25,11 @@ void notify(const char *fmt, ...) {
     va_start(ap, fmt);
     kvsnprintf(text, sizeof text, fmt, ap);
     va_end(ap);
+    serial_write("notify: ");
+    serial_write(text);
+    serial_write("\n");
+    if (settings.quiet)
+        return;
     uint64_t flags = irq_save();
     int slot = 0;
     for (int i = 0; i < MAX_NOTES; i++)
@@ -31,9 +38,6 @@ void notify(const char *fmt, ...) {
     strcpy(notes[slot].text, text);
     notes[slot].until = uptime_ms() + SHOW_MS;
     irq_restore(flags);
-    serial_write("notify: ");
-    serial_write(text);
-    serial_write("\n");
     wm_dirty();
 }
 
@@ -57,10 +61,9 @@ void notification_draw(struct surface *back) {
         int w = 8 * (int)strlen(notes[i].text) + 40;
         int x = (back->w - w) / 2;
         gfx_round(back, x + 3, y + 4, w, 36, 10, rgb(0, 0, 0), 70);
-        gfx_round(back, x, y, w, 36, 10, rgb(16, 24, 52), 235);
-        gfx_round_frame(back, x, y, w, 36, 10, rgb(110, 140, 230), 160);
-        gfx_circle(back, x + 16, y + 18, 5, rgb(90, 170, 255));
-        gfx_text(back, x + 30, y + 10, notes[i].text, rgb(236, 241, 255));
+        ui_glass(back, x, y, w, 36, 10, 238);
+        gfx_circle(back, x + 16, y + 18, 5, theme_color(0));
+        gfx_text(back, x + 30, y + 10, notes[i].text, UI_GLASS_TEXT);
         y += 44;
     }
 }

@@ -12,6 +12,9 @@
 #include <lib/string.h>
 #include <kernel/printk.h>
 #include <drivers/serial.h>
+#include <gui/settings.h>
+#include <gui/overview.h>
+#include <gui/ui.h>
 
 static struct surface back;
 static struct window *bottom;
@@ -28,6 +31,10 @@ static int drag_dx, drag_dy, drag_x0, drag_y0;
 static struct window *resizing;
 static int resize_mx, resize_my, resize_w, resize_h;
 static int current_desktop;
+static int overview;
+static int snap_hint;
+static struct window *title_win;
+static uint64_t title_ms;
 
 static const char *cursor_shape[16] = {
     "X          ", "XX         ", "X.X        ", "X..X       ",
@@ -45,6 +52,141 @@ struct window *wm_window(int i) { return i >= 0 && i < window_count ? all[i] : 0
 struct window *wm_focus(void) { return focus; }
 int wm_desktop(void) { return current_desktop; }
 int wm_on_screen(struct window *w) { return w->visible && w->desktop == current_desktop; }
+int wm_screen_w(void) { return back.w; }
+int wm_screen_h(void) { return back.h; }
+int wm_overview_open(void) { return overview; }
+
+
+static int work_h(void) {
+    return back.h - TASKBAR_H - TOPBAR_H - TITLE_H;
+}
+
+static void set_geometry(struct window *w, int x, int y, int nw, int nh) {
+    w->x = x;
+    w->y = y;
+    if (!w->resizable || (nw == w->w && nh == w->h))
+        return;
+    if (nw < w->min_w)
+        nw = w->min_w;
+    if (nh < w->min_h)
+        nh = w->min_h;
+    if (window_set_size(w, nw, nh))
+        return;
+    if (w->resize)
+        w->resize(w);
+    struct gui_event ev = { .type = GUI_RESIZE, .w = nw, .h = nh };
+    window_push_event(w, &ev);
+}
+
+static void remember(struct window *w) {
+    if (w->maximized || w->snapped)
+        return;
+    w->rx = w->x;
+    w->ry = w->y;
+    w->rw = w->w;
+    w->rh = w->h;
+}
+
+static void restore_locked(struct window *w) {
+    if (!w->maximized && !w->snapped)
+        return;
+    w->maximized = w->snapped = 0;
+    set_geometry(w, w->rx, w->ry, w->rw, w->rh);
+}
+
+static void snap_locked(struct window *w, int where) {
+    if (where == SNAP_NONE) {
+        restore_locked(w);
+        return;
+    }
+    remember(w);
+    int half = back.w / 2;
+    if (where == SNAP_MAX) {
+        if (!w->resizable)
+            return;
+        w->snapped = 0;
+        w->maximized = 1;
+        set_geometry(w, 0, TOPBAR_H, back.w, work_h());
+    } else {
+        w->maximized = 0;
+        w->snapped = where;
+        int x = where == SNAP_LEFT ? 0 : (w->resizable ? half : back.w - w->w);
+        set_geometry(w, x, TOPBAR_H, w->resizable ? half : w->w, w->resizable ? work_h() : w->h);
+    }
+    static const char *const names[] = { "none", "left", "right", "max" };
+    char line[80];
+    ksnprintf(line, sizeof line, "wm: snap %s %s\n", w->title, names[where]);
+    serial_write(line);
+}
+
+void wm_snap(struct window *w, int where) {
+    wm_lock();
+    snap_locked(w, where);
+    dirty = 1;
+    wm_unlock();
+}
+
+void wm_maximize(struct window *w) {
+    wm_lock();
+    if (w->maximized)
+        restore_locked(w);
+    else
+        snap_locked(w, SNAP_MAX);
+    dirty = 1;
+    wm_unlock();
+}
+
+void wm_restore(struct window *w) {
+    wm_lock();
+    restore_locked(w);
+    dirty = 1;
+    wm_unlock();
+}
+
+static void tile_locked(void) {
+    struct window *list[MAX_WINDOWS];
+    int n = 0;
+    for (struct window *w = bottom; w; w = w->above)
+        if (wm_on_screen(w))
+            list[n++] = w;
+    if (!n)
+        return;
+    int cols = 1;
+    while (cols * cols < n)
+        cols++;
+    int rows = (n + cols - 1) / cols;
+    int cw = back.w / cols, ch = (back.h - TASKBAR_H - TOPBAR_H) / rows;
+    for (int i = 0; i < n; i++) {
+        struct window *w = list[i];
+        remember(w);
+        w->maximized = 0;
+        w->snapped = SNAP_LEFT;
+        int x = (i % cols) * cw, y = TOPBAR_H + (i / cols) * ch;
+        if (w->resizable) {
+            set_geometry(w, x, y, cw, ch - TITLE_H);
+        } else {
+            int ox = x + (cw - w->w) / 2, oy = y + (ch - TITLE_H - w->h) / 2;
+            w->x = ox < x ? x : ox;
+            w->y = oy < y ? y : oy;
+        }
+    }
+    char line[48];
+    ksnprintf(line, sizeof line, "wm: tiled %d windows\n", n);
+    serial_write(line);
+}
+
+void wm_tile(void) {
+    wm_lock();
+    tile_locked();
+    dirty = 1;
+    wm_unlock();
+}
+
+void wm_overview(int open) {
+    overview = open;
+    dirty = 1;
+    serial_write(open ? "wm: overview open\n" : "wm: overview closed\n");
+}
 
 void wm_init(void) {
     back.w = fb.width;
@@ -182,17 +324,44 @@ static void destroy_locked(struct window *w) {
 }
 
 static void draw_cursor(void) {
-    for (int y = 0; y < 16; y++)
-        for (int x = 0; x < 11; x++) {
+    int k = settings.large_pointer ? 2 : 1;
+    for (int y = 0; y < 16 * k; y++)
+        for (int x = 0; x < 11 * k; x++) {
             int px = mx + x, py = my + y;
             if (px >= back.w || py >= back.h)
                 continue;
-            char c = cursor_shape[y][x];
+            char c = cursor_shape[y / k][x / k];
             if (c == 'X')
                 back.px[py * back.w + px] = 0;
             else if (c == '.')
                 back.px[py * back.w + px] = rgb(255, 255, 255);
         }
+}
+
+static int snap_target(void) {
+    if (!dragging)
+        return SNAP_NONE;
+    if (mx <= 2)
+        return SNAP_LEFT;
+    if (mx >= back.w - 3)
+        return SNAP_RIGHT;
+    if (my < TOPBAR_H && taskbar_desktop_at(&back, mx, my) < 0 && dragging->resizable)
+        return SNAP_MAX;
+    return SNAP_NONE;
+}
+
+static void draw_snap_hint(void) {
+    if (snap_hint == SNAP_NONE)
+        return;
+    int x = 0, w = back.w, h = back.h - TASKBAR_H - TOPBAR_H;
+    if (snap_hint == SNAP_LEFT)
+        w = back.w / 2;
+    if (snap_hint == SNAP_RIGHT) {
+        x = back.w / 2;
+        w = back.w - x;
+    }
+    gfx_round(&back, x + 8, TOPBAR_H + 8, w - 16, h - 16, 14, theme_color(0), 70);
+    gfx_round_frame(&back, x + 8, TOPBAR_H + 8, w - 16, h - 16, 14, theme_color(0), 220);
 }
 
 static void present(void) {
@@ -208,17 +377,26 @@ static void render(void) {
         present();
         return;
     }
+    if (overview) {
+        desktop_draw_rows(&back, 0, back.h);
+        overview_draw(&back, mx, my);
+        topbar_draw(&back, mx, my);
+        notification_draw(&back);
+        draw_cursor();
+        present();
+        return;
+    }
     desktop_draw(&back);
     for (struct window *w = bottom; w; w = w->above)
         if (wm_on_screen(w))
             window_draw(w, &back, w == focus);
+    draw_snap_hint();
     taskbar_draw(&back, mx, my);
     if (menu_is_open())
         menu_draw(&back, mx, my);
     notification_draw(&back);
     draw_cursor();
-    for (int y = 0; y < back.h; y++)
-        memcpy((void *)(fb.addr + (uint64_t)y * fb.pitch), back.px + y * back.w, back.w * 4);
+    present();
 }
 
 static void wm_thread(void *arg) {
@@ -274,6 +452,13 @@ void wm_mouse(int dx, int dy, uint8_t buttons) {
     int released = !(buttons & MOUSE_LEFT) && (last_buttons & MOUSE_LEFT);
     last_buttons = buttons;
 
+    if (dragging && (dragging->maximized || dragging->snapped) && (dx || dy)) {
+        int rel = dragging->w ? (mx - dragging->x) * 1000 / dragging->w : 500;
+        restore_locked(dragging);
+        drag_dx = dragging->w * rel / 1000;
+        drag_x0 = dragging->x;
+        drag_y0 = dragging->y;
+    }
     if (dragging) {
         dragging->x = mx - drag_dx;
         dragging->y = my - drag_dy;
@@ -299,14 +484,20 @@ void wm_mouse(int dx, int dy, uint8_t buttons) {
             window_push_event(resizing, &ev);
         }
     }
+    snap_hint = snap_target();
     if (released && dragging && my < TOPBAR_H) {
         int d = taskbar_desktop_at(&back, mx, my);
         if (d >= 0 && d != dragging->desktop) {
             dragging->x = drag_x0;
             dragging->y = drag_y0;
             wm_move_to_desktop(dragging, d);
+            snap_hint = SNAP_NONE;
         }
     }
+    if (released && dragging && snap_hint != SNAP_NONE)
+        snap_locked(dragging, snap_hint);
+    if (released)
+        snap_hint = SNAP_NONE;
     if (released)
         dragging = resizing = 0;
 
@@ -315,6 +506,23 @@ void wm_mouse(int dx, int dy, uint8_t buttons) {
             login_click(&back, mx, my);
         pressed = 0;
         dragging = resizing = 0;
+    }
+    if (pressed && overview) {
+        pressed = 0;
+        if (my < TOPBAR_H) {
+            taskbar_click(&back, mx, my);
+        } else {
+            int d = overview_click(&back, mx, my);
+            if (d == OVERVIEW_ADD_TILE) {
+                tile_locked();
+                wm_overview(0);
+            } else if (d >= 0) {
+                wm_switch_desktop(d);
+                wm_overview(0);
+            } else if (d == OVERVIEW_OUTSIDE) {
+                wm_overview(0);
+            }
+        }
     }
     if (pressed && menu_is_open()) {
         if (menu_click(&back, mx, my) || menu_inside(&back, mx, my)) {
@@ -331,8 +539,18 @@ void wm_mouse(int dx, int dy, uint8_t buttons) {
                 desktop_click(mx, my);
             } else {
                 raise_window(w);
+                uint64_t now = uptime_ms();
+                int twice = window_hit_title(w, mx, my) && title_win == w && now - title_ms < 450;
+                title_win = window_hit_title(w, mx, my) ? w : 0;
+                title_ms = now;
                 if (window_hit_close(w, mx, my)) {
                     close_window(w);
+                } else if (window_hit_max(w, mx, my) || (twice && w->resizable && !window_hit_min(w, mx, my))) {
+                    if (w->maximized)
+                        restore_locked(w);
+                    else
+                        snap_locked(w, SNAP_MAX);
+                    title_win = 0;
                 } else if (window_hit_min(w, mx, my)) {
                     wm_hide(w);
                 } else if (window_hit_grip(w, mx, my)) {
@@ -369,6 +587,35 @@ void wm_key(int key) {
     if (key >= KEY_F2 && key <= KEY_F5) {
         wm_lock();
         wm_switch_desktop(key - KEY_F2);
+        wm_overview(0);
+        wm_unlock();
+        return;
+    }
+    if (key == KEY_F6 || (key == KEY_ESC && overview)) {
+        wm_lock();
+        menu_close();
+        wm_overview(key == KEY_F6 ? !overview : 0);
+        wm_unlock();
+        return;
+    }
+    if (menu_is_open()) {
+        wm_lock();
+        menu_key(key);
+        dirty = 1;
+        wm_unlock();
+        return;
+    }
+    if (key >= KEY_F7 && key <= KEY_F10) {
+        wm_lock();
+        struct window *t = focus && wm_on_screen(focus) ? focus : 0;
+        if (key == KEY_F10)
+            tile_locked();
+        else if (t && key == KEY_F9)
+            t->maximized ? restore_locked(t) : snap_locked(t, SNAP_MAX);
+        else if (t)
+            snap_locked(t, t->snapped == (key == KEY_F7 ? SNAP_LEFT : SNAP_RIGHT) ? SNAP_NONE
+                                                                                 : key == KEY_F7 ? SNAP_LEFT : SNAP_RIGHT);
+        dirty = 1;
         wm_unlock();
         return;
     }

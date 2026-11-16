@@ -13,6 +13,7 @@
 #include <mm/pmm.h>
 #include <lib/printf.h>
 #include <lib/string.h>
+#include <drivers/serial.h>
 
 #define PANEL_W 250
 #define PANEL_H 330
@@ -32,6 +33,8 @@ static const struct scene scenes[THEMES] = {
     { 0x120822, 0x3A1A60, 0xD8709A, 0x5A3C8C, 0x3A2468, 0x160C2C, 0x180C30 },
     { 0x040508, 0x10141E, 0x3C4660, 0x2A3040, 0x1A1E2A, 0x08090E, 0x0A0C12 },
 };
+
+static const struct scene day = { 0x4C86D6, 0x9CC4F0, 0xF4D6A6, 0x8EA2CC, 0x5A74A6, 0x26385E, 0x3A66A8 };
 
 static struct surface wallpaper;
 static int selected = -1;
@@ -89,6 +92,19 @@ static uint32_t sky_at(const struct scene *sc, int y, int horizon) {
 static void paint_sky(struct surface *s, const struct scene *sc, int horizon) {
     for (int y = 0; y < horizon; y++)
         gfx_fill(s, 0, y, s->w, 1, sky_at(sc, y, horizon));
+    if (sc == &day) {
+        int sx = s->w * 74 / 100, sy = horizon * 34 / 100, glow = horizon / 3;
+        for (int y = sy - glow; y < sy + glow; y++)
+            for (int x = sx - glow; x < sx + glow; x++) {
+                if (x < 0 || y < 0 || x >= s->w || y >= horizon)
+                    continue;
+                int dx = x - sx, dy = y - sy, d2 = dx * dx + dy * dy;
+                if (d2 < glow * glow)
+                    s->px[y * s->w + x] = gfx_mix(s->px[y * s->w + x], rgb(255, 244, 214), 110 - d2 * 110 / (glow * glow));
+            }
+        gfx_circle(s, sx, sy, 22, rgb(255, 248, 225));
+        return;
+    }
     seed = 0x9E3779B9u;
     int stars = s->w * horizon / 1400;
     for (int i = 0; i < stars; i++) {
@@ -174,7 +190,7 @@ static void paint_lake(struct surface *s, const struct scene *sc, int horizon) {
 }
 
 static void paint_wallpaper(struct surface *s) {
-    const struct scene *sc = &scenes[settings.theme];
+    const struct scene *sc = settings.mode == MODE_LIGHT ? &day : &scenes[settings.theme];
     int horizon = s->h * 64 / 100;
     gfx_noclip(s);
     paint_sky(s, sc, horizon);
@@ -184,6 +200,14 @@ static void paint_wallpaper(struct surface *s) {
     paint_range(s, horizon, horizon + 2, s->h * 5 / 100, 3, sc->near, sc->near, 0);
     paint_trees(s, horizon, gfx_mix(sc->near, 0, 120));
     paint_lake(s, sc, horizon);
+}
+
+static int desktop_apps(int *out, int max) {
+    int n = 0;
+    for (int i = 0; i < app_count() && n < max; i++)
+        if (app_get(i)->flags & APP_DESKTOP)
+            out[n++] = i;
+    return n;
 }
 
 static int icons_per_column(void) {
@@ -200,9 +224,10 @@ void desktop_redraw(void) {
     if (!wallpaper.px)
         return;
     struct surface *s = &wallpaper;
-    if (painted_theme != settings.theme)
+    int key = settings.theme + settings.mode * THEMES;
+    if (painted_theme != key)
         paint_wallpaper(s);
-    painted_theme = settings.theme;
+    painted_theme = key;
 }
 
 static int cpu_percent;
@@ -222,20 +247,25 @@ static void sample_cpu(void) {
 static int panel_x(struct surface *s) { return s->w - PANEL_W - 16; }
 static int panel_y(void) { return TOPBAR_H + 16; }
 
-static const char *const actions[] = { "Lock Screen", "Settings", "Hardware" };
+static const char *action_label(int i) {
+    if (i == 0)
+        return "Lock Screen";
+    if (i == 1)
+        return settings.mode == MODE_LIGHT ? "Dark Mode" : "Light Mode";
+    return "Settings";
+}
 
 static void status_row(struct surface *s, int x, int y, const char *label, int percent) {
     char text[16];
     ksnprintf(text, sizeof text, "%d%%", percent);
-    gfx_text(s, x, y, label, UI_DIM);
-    gfx_text(s, x + PANEL_W - 70, y, text, UI_TEXT);
+    gfx_text(s, x, y, label, UI_GLASS_DIM);
+    gfx_text(s, x + PANEL_W - 70, y, text, UI_GLASS_TEXT);
     ui_progress(s, x, y + 20, PANEL_W - 40, 6, percent);
 }
 
 static void draw_panel(struct surface *s) {
     int x = panel_x(s), y = panel_y();
-    gfx_round(s, x, y, PANEL_W, PANEL_H, 16, rgb(10, 16, 38), 170);
-    gfx_round_frame(s, x, y, PANEL_W, PANEL_H, 16, rgb(110, 140, 230), 110);
+    ui_glass(s, x, y, PANEL_W, PANEL_H, 16, 175);
     struct rtc_time t;
     int wd;
     clock_local(&t, &wd);
@@ -244,13 +274,11 @@ static void draw_panel(struct surface *s) {
                                              "August", "September", "October", "November", "December" };
     char line[48];
     ksnprintf(line, sizeof line, "%02d:%02d", t.hour, t.minute);
-    for (int k = 0; k < 2; k++)
-        for (int j = 0; j < 2; j++)
-            gfx_text(s, x + 20 + k, y + 16 + j, line, UI_TEXT);
+    gfx_text_big(s, x + 20, y + 8, line, UI_GLASS_TEXT, 2);
     ksnprintf(line, sizeof line, "%s, %s %d", days[wd], months[t.month - 1], t.day);
-    gfx_text(s, x + 20, y + 40, line, UI_DIM);
-    gfx_fill(s, x + 16, y + 68, PANEL_W - 32, 1, UI_LINE);
-    gfx_text(s, x + 20, y + 78, "System Status", UI_TEXT);
+    gfx_text(s, x + 20, y + 44, line, UI_GLASS_DIM);
+    gfx_fill(s, x + 16, y + 68, PANEL_W - 32, 1, UI_GLASS_EDGE);
+    gfx_text(s, x + 20, y + 78, "System Status", UI_GLASS_TEXT);
     sample_cpu();
     uint64_t total = pmm_total_pages(), freep = pmm_free_pages();
     int ram = total ? (int)((total - freep) * 100 / total) : 0;
@@ -260,10 +288,10 @@ static void draw_panel(struct surface *s) {
     status_row(s, x + 20, y + 102, "CPU", cpu_percent);
     status_row(s, x + 20, y + 136, "RAM", ram);
     status_row(s, x + 20, y + 170, fat_mounted() ? "Disk" : "Disk (none)", disk);
-    gfx_fill(s, x + 16, y + 206, PANEL_W - 32, 1, UI_LINE);
-    gfx_text(s, x + 20, y + 216, "Quick Actions", UI_TEXT);
+    gfx_fill(s, x + 16, y + 206, PANEL_W - 32, 1, UI_GLASS_EDGE);
+    gfx_text(s, x + 20, y + 216, "Quick Actions", UI_GLASS_TEXT);
     for (int i = 0; i < 3; i++)
-        ui_button(s, x + 20, y + 240 + i * 28, PANEL_W - 40, 24, actions[i], 0);
+        ui_button(s, x + 20, y + 240 + i * 28, PANEL_W - 40, 24, action_label(i), 0);
 }
 
 static int panel_click(int x, int y) {
@@ -274,10 +302,13 @@ static int panel_click(int x, int y) {
         if (ui_hit(x, y, px + 20, py + 240 + i * 28, PANEL_W - 40, 24)) {
             if (i == 0) {
                 session_lock();
+            } else if (i == 1) {
+                settings.mode = settings.mode == MODE_LIGHT ? MODE_DARK : MODE_LIGHT;
+                settings_apply();
+                settings_save();
+                serial_write(settings.mode == MODE_LIGHT ? "desktop: light mode\n" : "desktop: dark mode\n");
             } else {
-                for (int k = 0; k < app_count(); k++)
-                    if (strcmp(app_get(k)->name, actions[i]) == 0)
-                        app_launch(k);
+                app_open("Settings");
             }
         }
     return 1;
@@ -286,8 +317,10 @@ static int panel_click(int x, int y) {
 void desktop_draw(struct surface *back) {
     desktop_redraw();
     memcpy(back->px, wallpaper.px, (uint64_t)back->w * back->h * 4);
-    for (int i = 0; i < app_count(); i++) {
-        const struct app *a = app_get(i);
+    int list[32];
+    int n = desktop_apps(list, 32);
+    for (int i = 0; i < n; i++) {
+        const struct app *a = app_get(list[i]);
         int x, y;
         cell(i, &x, &y);
         if (i == selected) {
@@ -303,6 +336,11 @@ void desktop_draw(struct surface *back) {
     draw_panel(back);
 }
 
+const struct surface *desktop_wallpaper(void) {
+    desktop_redraw();
+    return &wallpaper;
+}
+
 void desktop_draw_rows(struct surface *back, int y0, int y1) {
     desktop_redraw();
     memcpy(back->px + (uint64_t)y0 * back->w, wallpaper.px + (uint64_t)y0 * back->w,
@@ -312,8 +350,9 @@ void desktop_draw_rows(struct surface *back, int y0, int y1) {
 int desktop_click(int x, int y) {
     if (panel_click(x, y))
         return 1;
-    int hit = -1;
-    for (int i = 0; i < app_count(); i++) {
+    int hit = -1, list[32];
+    int n = desktop_apps(list, 32);
+    for (int i = 0; i < n; i++) {
         int cx, cy;
         cell(i, &cx, &cy);
         if (x >= cx && x < cx + CELL_W && y >= cy && y < cy + CELL_H)
@@ -325,7 +364,7 @@ int desktop_click(int x, int y) {
     last_click = now;
     if (launch) {
         selected = -1;
-        app_launch(hit);
+        app_launch(list[hit]);
     }
     return hit >= 0;
 }

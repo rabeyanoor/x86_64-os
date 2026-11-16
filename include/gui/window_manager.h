@@ -29,7 +29,11 @@ struct window {
     int cw, ch;
     struct gui_event events[WIN_EVENTS];
     int ev_head, ev_count;
+    int maximized, snapped;
+    int rx, ry, rw, rh;
 };
+
+enum { SNAP_NONE, SNAP_LEFT, SNAP_RIGHT, SNAP_MAX };
 
 void wm_init(void);
 void wm_start(void);
@@ -50,6 +54,14 @@ int wm_desktop(void);
 void wm_switch_desktop(int desktop);
 int wm_on_screen(struct window *w);
 void wm_move_to_desktop(struct window *w, int desktop);
+void wm_maximize(struct window *w);
+void wm_snap(struct window *w, int where);
+void wm_restore(struct window *w);
+void wm_tile(void);
+void wm_overview(int open);
+int wm_overview_open(void);
+int wm_screen_w(void);
+int wm_screen_h(void);
 
 int wm_user_create(int owner, const char *title, int w, int h);
 int wm_user_update(int owner, int id, const uint32_t *pixels, int w, int h);
@@ -59,6 +71,7 @@ void wm_destroy_owner(int owner);
 void window_draw(struct window *w, struct surface *back, int focused);
 int window_hit_close(struct window *w, int x, int y);
 int window_hit_min(struct window *w, int x, int y);
+int window_hit_max(struct window *w, int x, int y);
 int window_hit_grip(struct window *w, int x, int y);
 int window_hit_title(struct window *w, int x, int y);
 void window_push_event(struct window *w, const struct gui_event *ev);

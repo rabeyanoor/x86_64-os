@@ -57,33 +57,37 @@ static void gui_init(void) {
     settings_load();
     settings_apply();
     wm_init();
+    int cx = (int)fb.width / 2;
     struct window *hw = hardware_create(fb.width - 560, 60);
     struct window *files = files_create(fb.width - 720, 120);
     struct window *tasks = taskmgr_create(420, 120);
-    struct window *prefs = settings_create(300, 90);
-    struct window *store = software_create(340, 110);
+    struct window *prefs = settings_create(cx - 360, 60);
+    struct window *store = software_create(cx - 430, 50);
     struct window *updates = updates_create(380, 160);
-    struct window *rescue = recovery_create(360, 140);
-    struct window *setup = installer_create(290, 100);
+    struct window *rescue = recovery_create(360, 110);
+    struct window *setup = installer_create(cx - 360, 80);
     struct window *term = term_create(140, 56, 80, 26);
     struct window *hidden[] = { hw, files, tasks, prefs, store, updates, rescue, setup };
     for (unsigned i = 0; i < sizeof hidden / sizeof *hidden; i++)
         wm_hide(hidden[i]);
     wm_show(term);
-    app_register_window("Terminal", "terminal", term);
-    app_register_window("Files", "files", files);
-    app_register_program("Text Editor", "editor", "/bin/editor");
-    app_register_program("Calculator", "calculator", "/bin/calculator");
-    app_register_program("Monitor", "monitor", "/bin/monitor");
-    app_register_window("Task Manager", "taskmgr", tasks);
-    app_register_window("Settings", "settings", prefs);
-    app_register_window("Software", "software", store);
-    app_register_window("Updates", "updates", updates);
-    app_register_window("Hardware", "hardware", hw);
-    app_register_window("Recovery", "recovery", rescue);
-    app_register_window("Install", "install", setup);
+    char installed[8];
+    int live = !boot_option("installed", installed, sizeof installed);
+    app_register_window("Terminal", "terminal", term, CAT_DEVELOPMENT, APP_DOCK | APP_DESKTOP);
+    app_register_window("Files", "files", files, CAT_ACCESSORIES, APP_DOCK | APP_DESKTOP);
+    app_register_program("Text Editor", "editor", "/bin/editor", CAT_ACCESSORIES, APP_DOCK | APP_DESKTOP);
+    app_register_program("Calculator", "calculator", "/bin/calculator", CAT_ACCESSORIES, APP_DOCK | APP_DESKTOP);
+    app_register_program("Monitor", "monitor", "/bin/monitor", CAT_SYSTEM, APP_DESKTOP);
+    app_register_window("Task Manager", "taskmgr", tasks, CAT_SYSTEM, APP_DESKTOP);
+    app_register_window("Settings", "settings", prefs, CAT_SETTINGS, APP_DOCK | APP_DESKTOP);
+    app_register_window("Software", "software", store, CAT_SOFTWARE, APP_DOCK | APP_DESKTOP);
+    app_register_window("Updates", "updates", updates, CAT_SOFTWARE, APP_DOCK);
+    app_register_window("Hardware", "hardware", hw, CAT_SYSTEM, 0);
+    app_register_window("Recovery", "recovery", rescue, CAT_SYSTEM, 0);
+    app_register_window("Install", "install", setup, CAT_SYSTEM, live ? APP_DOCK | APP_DESKTOP : 0);
     session_init();
-    kprintf("[OK] Desktop: window manager, %d apps, theme %s\n", app_count(), theme_name(settings.theme));
+    kprintf("[OK] Desktop: window manager, %d apps, theme %s, %s mode\n", app_count(), theme_name(settings.theme),
+            mode_name(settings.mode));
 }
 
 uint64_t boot_ms;

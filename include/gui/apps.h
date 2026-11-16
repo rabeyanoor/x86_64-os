@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stdint.h>
+
 struct window;
 
 struct window *files_create(int x, int y);
@@ -10,3 +12,5 @@ struct window *recovery_create(int x, int y);
 struct window *installer_create(int x, int y);
 struct window *taskmgr_create(int x, int y);
 struct window *settings_create(int x, int y);
+void updates_check_now(void);
+int installer_repair_boot(char *msg, int size);

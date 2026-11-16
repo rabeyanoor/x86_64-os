@@ -4,6 +4,8 @@
 #include <gui/notification.h>
 #include <gui/window_manager.h>
 #include <gui/taskbar.h>
+#include <gui/apps.h>
+#include <gui/ui.h>
 #include <fs/vfs.h>
 #include <drivers/rtc.h>
 #include <drivers/serial.h>
@@ -197,6 +199,8 @@ static void sign_in(void) {
         ksnprintf(line, sizeof line, "session: %s signed in", a->name);
         say(line);
         notify("Welcome, %s", a->full);
+        if (settings.autoupdate)
+            updates_check_now();
     } else {
         failures++;
         if (failures >= 3)

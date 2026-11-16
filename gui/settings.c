@@ -2,13 +2,15 @@
 #include <gui/window_manager.h>
 #include <process/scheduler.h>
 #include <fs/vfs.h>
+#include <net/net.h>
 #include <lib/printf.h>
 #include <lib/string.h>
 
-struct settings settings = { "x86_64-os", 0, 360, SCHED_RR, DEFAULT_QUANTUM_MS };
+struct settings settings = { "x86_64-os", 0, 360, SCHED_RR, DEFAULT_QUANTUM_MS, MODE_DARK, 0, 0, 0, 1, "en_US", "us" };
 
 static const char *theme_names[THEMES] = { "blue", "green", "purple", "dark" };
 static const char *policy_names[] = { "fcfs", "sjf", "priority", "rr", "mlfq" };
+static const char *mode_names[MODES] = { "dark", "light", "contrast" };
 
 static const uint32_t palette[THEMES][4] = {
     { 0x4682DC, 0x2355AA, 0x1E3A5F, 0x0C182A },
@@ -19,6 +21,14 @@ static const uint32_t palette[THEMES][4] = {
 
 uint32_t theme_color(int which) {
     return palette[settings.theme][which];
+}
+
+const char *mode_name(int mode) {
+    return mode >= 0 && mode < MODES ? mode_names[mode] : "?";
+}
+
+static int on_off(const char *v) {
+    return strcmp(v, "on") == 0 || strcmp(v, "yes") == 0 || strcmp(v, "1") == 0;
 }
 
 const char *theme_name(int theme) {
@@ -54,6 +64,22 @@ static void apply_line(char *line) {
         for (int i = 0; i < 5; i++)
             if (strcmp(val, policy_names[i]) == 0)
                 settings.policy = i;
+    } else if (strcmp(key, "mode") == 0) {
+        for (int i = 0; i < MODES; i++)
+            if (strcmp(val, mode_names[i]) == 0)
+                settings.mode = i;
+    } else if (strcmp(key, "pointer") == 0) {
+        settings.large_pointer = strcmp(val, "large") == 0;
+    } else if (strcmp(key, "notifications") == 0) {
+        settings.quiet = strcmp(val, "quiet") == 0;
+    } else if (strcmp(key, "firewall") == 0) {
+        settings.firewall = on_off(val);
+    } else if (strcmp(key, "autoupdate") == 0) {
+        settings.autoupdate = on_off(val);
+    } else if (strcmp(key, "language") == 0) {
+        strncpy(settings.language, val, sizeof settings.language - 1);
+    } else if (strcmp(key, "keyboard") == 0) {
+        strncpy(settings.keyboard, val, sizeof settings.keyboard - 1);
     } else if (strcmp(key, "quantum_ms") == 0) {
         int q = parse_int(val);
         if (q >= 1 && q <= 1000)
@@ -65,7 +91,7 @@ void settings_load(void) {
     struct file *f = vfs_open("/etc/config", O_READ);
     if (!f)
         return;
-    char buf[512];
+    char buf[1024];
     int64_t n = vfs_read(f, buf, sizeof buf - 1);
     vfs_close(f);
     if (n <= 0)
@@ -86,12 +112,14 @@ void settings_load(void) {
 
 void settings_apply(void) {
     sched_set_policy(settings.policy, settings.quantum_ms);
+    net_block_incoming = settings.firewall;
     wm_dirty();
 }
 
 int settings_save(void) {
-    static const char *const own[] = { "hostname", "timezone", "scheduler", "quantum_ms", "theme" };
-    char old[512], buf[768];
+    static const char *const own[] = { "hostname", "timezone", "scheduler", "quantum_ms", "theme", "mode", "pointer",
+                                       "notifications", "firewall", "autoupdate", "language", "keyboard" };
+    char old[1024], buf[1280];
     int n = 0, len = 0;
     struct file *f = vfs_open("/etc/config", O_READ);
     if (f) {
@@ -101,9 +129,14 @@ int settings_save(void) {
     }
     old[len] = 0;
     int h = settings.tz_minutes / 60;
-    n = ksnprintf(buf, sizeof buf, "hostname=%s\ntimezone=UTC%s%d\nscheduler=%s\nquantum_ms=%d\ntheme=%s\n",
+    n = ksnprintf(buf, sizeof buf,
+                  "hostname=%s\ntimezone=UTC%s%d\nscheduler=%s\nquantum_ms=%d\ntheme=%s\nmode=%s\npointer=%s\n"
+                  "notifications=%s\nfirewall=%s\nautoupdate=%s\nlanguage=%s\nkeyboard=%s\n",
                   settings.hostname, h >= 0 ? "+" : "-", h >= 0 ? h : -h, policy_names[settings.policy],
-                  settings.quantum_ms, theme_names[settings.theme]);
+                  settings.quantum_ms, theme_names[settings.theme], mode_names[settings.mode],
+                  settings.large_pointer ? "large" : "normal", settings.quiet ? "quiet" : "show",
+                  settings.firewall ? "on" : "off", settings.autoupdate ? "on" : "off", settings.language,
+                  settings.keyboard);
     char *line = old;
     while (*line) {
         char *end = line;
@@ -128,5 +161,13 @@ int settings_save(void) {
         return -1;
     int64_t w = vfs_write(f, buf, n);
     vfs_close(f);
+    struct dirent st;
+    if (w == n && vfs_stat("/disk/x86_64-os/etc", &st) == 0 && st.type == DT_DIR) {
+        f = vfs_open("/disk/x86_64-os/etc/config", O_CREATE | O_TRUNC | O_WRITE);
+        if (!f)
+            return -1;
+        w = vfs_write(f, buf, n);
+        vfs_close(f);
+    }
     return w == n ? 0 : -1;
 }
