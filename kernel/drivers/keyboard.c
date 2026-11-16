@@ -40,6 +40,7 @@ static uint16_t translate(uint8_t code) {
         case 0x4D: return KEY_RIGHT;
         case 0x1D: return KEY_CTRL;
         case 0x38: return KEY_ALT;
+        case 0x37: return KEY_PRINT;
         case 0x1C: return '\n';
         default: return 0;
         }
@@ -53,6 +54,11 @@ static uint16_t translate(uint8_t code) {
     case 0x3D: return KEY_F3;
     case 0x3E: return KEY_F4;
     case 0x3F: return KEY_F5;
+    case 0x40: return KEY_F6;
+    case 0x41: return KEY_F7;
+    case 0x42: return KEY_F8;
+    case 0x43: return KEY_F9;
+    case 0x44: return KEY_F10;
     }
     char c = shift ? shifted[code] : normal[code];
     if (caps && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')))

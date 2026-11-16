@@ -379,6 +379,12 @@ static int usage_to_key(uint8_t usage, uint8_t mods) {
     case 0x3C: return KEY_F3;
     case 0x3D: return KEY_F4;
     case 0x3E: return KEY_F5;
+    case 0x3F: return KEY_F6;
+    case 0x40: return KEY_F7;
+    case 0x41: return KEY_F8;
+    case 0x42: return KEY_F9;
+    case 0x43: return KEY_F10;
+    case 0x46: return KEY_PRINT;
     case 0x4F: return KEY_RIGHT;
     case 0x50: return KEY_LEFT;
     case 0x51: return KEY_DOWN;

@@ -13,6 +13,7 @@ enum {
     KEY_ESC = 0x1B, KEY_BACKSPACE = '\b', KEY_ENTER = '\n', KEY_TAB = '\t',
     KEY_UP = 0x100, KEY_DOWN, KEY_LEFT, KEY_RIGHT,
     KEY_CTRL, KEY_ALT, KEY_SHIFT, KEY_F1, KEY_F2, KEY_F3, KEY_F4, KEY_F5,
+    KEY_F6, KEY_F7, KEY_F8, KEY_F9, KEY_F10, KEY_PRINT,
 };
 
 struct input_event {
