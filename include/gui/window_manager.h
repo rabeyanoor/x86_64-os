@@ -59,6 +59,7 @@ void wm_snap(struct window *w, int where);
 void wm_restore(struct window *w);
 void wm_tile(void);
 void wm_overview(int open);
+void wm_screenshot(void);
 int wm_overview_open(void);
 int wm_screen_w(void);
 int wm_screen_h(void);

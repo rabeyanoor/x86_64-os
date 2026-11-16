@@ -15,6 +15,7 @@
 #include <gui/settings.h>
 #include <gui/overview.h>
 #include <gui/ui.h>
+#include <gui/apps.h>
 
 static struct surface back;
 static struct window *bottom;
@@ -33,6 +34,7 @@ static int resize_mx, resize_my, resize_w, resize_h;
 static int current_desktop;
 static int overview;
 static int snap_hint;
+static volatile int shot_pending;
 static struct window *title_win;
 static uint64_t title_ms;
 
@@ -180,6 +182,18 @@ void wm_tile(void) {
     tile_locked();
     dirty = 1;
     wm_unlock();
+}
+
+void wm_screenshot(void) {
+    shot_pending = 1;
+    dirty = 1;
+}
+
+static void take_shot(void) {
+    if (!shot_pending)
+        return;
+    shot_pending = 0;
+    screenshot_save(back.px, back.w, back.h);
 }
 
 void wm_overview(int open) {
@@ -381,6 +395,7 @@ static void render(void) {
         desktop_draw_rows(&back, 0, back.h);
         overview_draw(&back, mx, my);
         topbar_draw(&back, mx, my);
+        take_shot();
         notification_draw(&back);
         draw_cursor();
         present();
@@ -394,6 +409,7 @@ static void render(void) {
     taskbar_draw(&back, mx, my);
     if (menu_is_open())
         menu_draw(&back, mx, my);
+    take_shot();
     notification_draw(&back);
     draw_cursor();
     present();
@@ -589,6 +605,10 @@ void wm_key(int key) {
         wm_switch_desktop(key - KEY_F2);
         wm_overview(0);
         wm_unlock();
+        return;
+    }
+    if (key == KEY_PRINT) {
+        wm_screenshot();
         return;
     }
     if (key == KEY_F6 || (key == KEY_ESC && overview)) {

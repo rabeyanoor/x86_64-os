@@ -95,6 +95,7 @@ static void gui_init(void) {
     app_register_window("Recovery", "recovery", rescue, CAT_SYSTEM, 0);
     app_register_window("Install", "install", setup, CAT_SYSTEM, live ? APP_DOCK | APP_DESKTOP : 0);
     app_register_action("Image Viewer", "viewer", viewer, viewer_launch, CAT_ACCESSORIES, 0);
+    app_register_action("Screenshot", "screenshot", 0, screenshot_take, CAT_ACCESSORIES, 0);
     app_register_window("Help", "help", help, CAT_ACCESSORIES, APP_DOCK);
     app_register_window("About", "about", about, CAT_SETTINGS, 0);
     session_init();

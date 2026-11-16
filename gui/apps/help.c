@@ -34,6 +34,7 @@ static const char *const keys_lines[] = {
     "F9          maximise or restore the window",
     "F10         arrange all windows in a grid",
     "Esc         close the menu or the overview",
+    "Print       save a screenshot to Pictures",
     "",
     "Drag a window to the left or right screen edge to",
     "snap it, or to the top bar to maximise it. Drag it",
