@@ -26,6 +26,8 @@ struct net_config {
 };
 
 extern struct net_config net_cfg;
+extern int net_block_incoming;
+extern uint64_t net_blocked;
 
 int virtio_net_init(void);
 int virtio_net_send(const void *frame, uint64_t len);

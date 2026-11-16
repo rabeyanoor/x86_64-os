@@ -116,6 +116,11 @@ void tcp_receive(uint32_t src, const uint8_t *p, uint64_t len) {
         for (int i = 0; i < LISTENERS; i++)
             if (listeners[i].used && listeners[i].port == dport)
                 l = &listeners[i];
+        if ((flags & SYN) && !(flags & ACK) && l && net_block_incoming) {
+            net_blocked++;
+            irq_restore(irq);
+            return;
+        }
         if ((flags & SYN) && !(flags & ACK) && l && l->count < BACKLOG) {
             for (int i = 0; i < TCP_CONNS && !t; i++) {
                 if (conns[i].used)

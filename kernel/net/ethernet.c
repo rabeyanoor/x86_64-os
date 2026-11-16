@@ -4,6 +4,8 @@
 #include <kernel/printk.h>
 
 struct net_config net_cfg;
+int net_block_incoming;
+uint64_t net_blocked;
 
 static const uint8_t broadcast[ETH_ALEN] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
 

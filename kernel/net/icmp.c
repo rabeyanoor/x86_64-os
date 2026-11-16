@@ -13,6 +13,10 @@ static volatile int got_reply;
 void icmp_receive(uint32_t src, const uint8_t *p, uint64_t len) {
     if (len < 8 || net_checksum(p, len, 0) != 0)
         return;
+    if (p[0] == 8 && net_block_incoming) {
+        net_blocked++;
+        return;
+    }
     if (p[0] == 8 && len <= ETH_MTU - 20) {
         uint8_t reply[ETH_MTU];
         memcpy(reply, p, len);
