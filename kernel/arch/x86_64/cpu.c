@@ -66,6 +66,22 @@ void cpu_brand(char *out, int size) {
 
 static int smep;
 
+void cpu_protection(struct cpu_protection *out) {
+    uint64_t cr0, cr4;
+    uint32_t lo, hi;
+    asm volatile ("mov %%cr0, %0" : "=r"(cr0));
+    asm volatile ("mov %%cr4, %0" : "=r"(cr4));
+    asm volatile ("rdmsr" : "=a"(lo), "=d"(hi) : "c"(0xC0000080u));
+    out->write_protect = (cr0 >> 16) & 1;
+    out->smep = (cr4 >> 20) & 1;
+    out->nx = (lo >> 11) & 1;
+#if defined(__SSP_STRONG__) || defined(__SSP_ALL__) || defined(__SSP__)
+    out->stack_protector = 1;
+#else
+    out->stack_protector = 0;
+#endif
+}
+
 void cpu_init(void) {
     uint64_t cr0, cr4;
     asm volatile ("mov %%cr0, %0" : "=r"(cr0));
