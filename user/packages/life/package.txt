@@ -1,0 +1,4 @@
+name=life
+version=1.0
+description=Conway's Game of Life in the terminal
+category=Games

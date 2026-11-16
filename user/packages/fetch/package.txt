@@ -1,0 +1,4 @@
+name=fetch
+version=1.0
+description=System summary with the x86_64-os logo
+category=Utilities

@@ -1,0 +1,4 @@
+name=hexdump
+version=1.0
+description=Show the bytes of a file in hexadecimal and text
+category=Development
