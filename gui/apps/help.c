@@ -96,6 +96,32 @@ static const char *const privacy_lines[] = {
     0,
 };
 
+static const char *const hardware_lines[] = {
+    "All CPU cores are used: programs are spread over",
+    "them. The cores command in the Terminal shows how",
+    "busy each core is.",
+    "",
+    "USB keyboards and mice work on USB 1, 2 and 3 ports.",
+    "",
+    "Sound plays through Intel HD Audio. Change the",
+    "volume in Settings > Sound or play a file with",
+    "  play <file.wav>        play a WAV file",
+    "  play --tone 440 500    play a test tone",
+    0,
+};
+
+static const char *const linux_lines[] = {
+    "Static Linux x86_64 programs run without changes,",
+    "for example BusyBox or programs built with musl.",
+    "Copy the program to /disk and start it from the",
+    "Terminal:",
+    "  /disk/busybox ls -l    list files with BusyBox",
+    "",
+    "Programs that need shared libraries, threads or",
+    "the Linux graphics stack are not supported yet.",
+    0,
+};
+
 static const struct topic topics[] = {
     { "Getting Started", start_lines },
     { "Keyboard & Windows", keys_lines },
@@ -103,6 +129,8 @@ static const struct topic topics[] = {
     { "Software & Updates", software_lines },
     { "Recovery", recovery_lines },
     { "Security & Privacy", privacy_lines },
+    { "Hardware", hardware_lines },
+    { "Linux Programs", linux_lines },
 };
 #define TOPICS (int)(sizeof topics / sizeof *topics)
 

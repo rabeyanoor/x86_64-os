@@ -136,6 +136,8 @@ static void help(void) {
     puts("  top         Resource monitoring");
     puts("  meminfo     Show memory usage");
     puts("  sysinfo     Show system information");
+    puts("  cores       Show CPU cores; cores bench runs work on all of them");
+    puts("  play        Play sound: play <file.wav>, play --tone 440 500");
     puts("  schedinfo   Show scheduler information");
     puts("  sched       Change scheduling policy: sched mlfq");
     puts("  uptime      Show running time");
@@ -158,6 +160,7 @@ static void help(void) {
     puts("  wc grep head  Count, search and cut text");
     puts("\nCtrl+C interrupts and Ctrl+Z stops the foreground job.");
     puts("\nPipes and redirection: ls | grep txt, echo hi > file, echo more >> file, wc < file");
+    puts("\nStatic Linux x86_64 programs run directly: /disk/busybox ls -l");
     puts("\nTests and tools: memtest, schedtest, schedsim, sectest, bench, forktest,");
     puts("threads, deadlock, fpu, hello, crash, stress");
 }
