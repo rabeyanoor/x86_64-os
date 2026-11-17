@@ -39,6 +39,7 @@
 #include <gui/session.h>
 #include <mm/memtest.h>
 #include <arch/power.h>
+#include <arch/acpi.h>
 
 static volatile uint64_t worker_count[3];
 static mutex_t counter_lock;
@@ -194,6 +195,7 @@ void kmain(void) {
         memtest_run(&mt);
     }
 
+    acpi_init();
     pci_scan();
     if (!boot_flag_off("disk"))
         blk_init();

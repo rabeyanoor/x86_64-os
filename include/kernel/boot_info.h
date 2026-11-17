@@ -13,6 +13,7 @@ struct boot_info {
     const char *loader_name;
     const char *loader_version;
     const char *cmdline;
+    uint64_t rsdp;
 };
 
 int boot_info_collect(void);

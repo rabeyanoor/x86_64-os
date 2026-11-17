@@ -1,10 +1,12 @@
 #include <arch/power.h>
 #include <arch/io.h>
+#include <arch/acpi.h>
 #include <kernel/printk.h>
 
 void power_reboot(void) {
     kprintf("Rebooting...\n");
     cli();
+    acpi_reset();
     for (int i = 0; i < 100000 && (inb(0x64) & 2); i++)
         ;
     outb(0x64, 0xFE);
@@ -16,6 +18,7 @@ void power_reboot(void) {
 void power_shutdown(void) {
     kprintf("Shutting down...\n");
     cli();
+    acpi_shutdown();
     outw(0x604, 0x2000);
     outw(0xB004, 0x2000);
     outw(0x4004, 0x3400);

@@ -144,6 +144,20 @@ struct limine_bootloader_info_request {
     struct limine_bootloader_info_response *response;
 };
 
+#define LIMINE_RSDP_REQUEST_ID \
+    { LIMINE_MAGIC_A, LIMINE_MAGIC_B, 0xc5e77b6b397e7b43, 0x27637845accdcf3c }
+
+struct limine_rsdp_response {
+    uint64_t revision;
+    uint64_t address;
+};
+
+struct limine_rsdp_request {
+    uint64_t id[4];
+    uint64_t revision;
+    struct limine_rsdp_response *response;
+};
+
 #define LIMINE_EXECUTABLE_CMDLINE_REQUEST_ID \
     { LIMINE_MAGIC_A, LIMINE_MAGIC_B, 0x4b161536e598651e, 0xb390ad4a2f1f303a }
 
