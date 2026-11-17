@@ -1,4 +1,5 @@
 #include <gui/apps.h>
+#include <arch/smp.h>
 #include <gui/window_manager.h>
 #include <gui/ui.h>
 #include <gui/settings.h>
@@ -268,7 +269,7 @@ static void draw_about(struct surface *s, int x, int y, int w) {
     ui_title(s, x + 86, y + 18, "x86_64-os");
     gfx_text(s, x + 86, y + 40, "Version " KERNEL_VERSION, UI_DIM);
     ui_card(s, x, y + 80, w, 150);
-    cpu_brand(cpu, sizeof cpu);
+    cpu_describe(cpu, sizeof cpu);
     row_label(s, x + 16, y + 96, "Processor", 0);
     ui_text_fit(s, x + 176, y + 96, w - 186, cpu, UI_TEXT);
     uint64_t total = pmm_total_pages() * PAGE_SIZE / (1024 * 1024);

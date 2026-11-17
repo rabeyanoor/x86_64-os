@@ -34,6 +34,23 @@ int cpu_online_count(void) {
     return cpus_online;
 }
 
+void cpu_describe(char *out, int size) {
+    char brand[64];
+    cpu_brand(brand, sizeof brand);
+    if (cpus_online > 1)
+        ksnprintf(out, size, "%s, %d cores", brand, cpus_online);
+    else
+        ksnprintf(out, size, "%s", brand);
+}
+
+void cpu_totals(uint64_t *busy, uint64_t *idle) {
+    *busy = *idle = 0;
+    for (int i = 0; i < cpu_total; i++) {
+        *busy += cpus[i].busy_ticks;
+        *idle += cpus[i].idle_ticks;
+    }
+}
+
 void giant_lock(void) {
     uint32_t ticket = __atomic_fetch_add(&giant_next, 1, __ATOMIC_ACQUIRE);
     while (__atomic_load_n(&giant_serving, __ATOMIC_ACQUIRE) != ticket)

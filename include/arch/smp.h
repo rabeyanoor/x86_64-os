@@ -45,6 +45,8 @@ static inline struct cpu *this_cpu(void) {
 void cpu_local_init(struct cpu *c);
 struct cpu *cpu_get(int index);
 int cpu_online_count(void);
+void cpu_describe(char *out, int size);
+void cpu_totals(uint64_t *busy, uint64_t *idle);
 void smp_init(void);
 void smp_kick(void);
 

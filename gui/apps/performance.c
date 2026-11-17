@@ -1,4 +1,5 @@
 #include <gui/apps.h>
+#include <arch/smp.h>
 #include <gui/window_manager.h>
 #include <gui/ui.h>
 #include <process/scheduler.h>
@@ -31,7 +32,9 @@ static void sample(void) {
     struct sched_stats st;
     sched_get_stats(&st);
     uint64_t span = perf.sampled ? now - perf.sampled : 0;
-    uint64_t dt = st.total_ticks - perf.total0, di = st.idle_ticks - perf.idle0;
+    uint64_t busy, idle;
+    cpu_totals(&busy, &idle);
+    uint64_t dt = busy + idle - perf.total0, di = idle - perf.idle0;
     perf.cpu = dt ? (int)(100 - di * 100 / dt) : 0;
     uint64_t total = pmm_total_pages(), freep = pmm_free_pages();
     perf.ram = total ? (int)((total - freep) * 100 / total) : 0;
@@ -44,8 +47,8 @@ static void sample(void) {
         if (perf.filled < HISTORY)
             perf.filled++;
     }
-    perf.total0 = st.total_ticks;
-    perf.idle0 = st.idle_ticks;
+    perf.total0 = busy + idle;
+    perf.idle0 = idle;
     perf.rx0 = net_cfg.rx_bytes;
     perf.tx0 = net_cfg.tx_bytes;
     perf.switches0 = st.switches;

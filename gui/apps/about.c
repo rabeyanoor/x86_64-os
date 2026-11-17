@@ -1,4 +1,5 @@
 #include <gui/apps.h>
+#include <arch/smp.h>
 #include <gui/window_manager.h>
 #include <gui/ui.h>
 #include <gui/settings.h>
@@ -26,7 +27,7 @@ static void about_draw(struct window *w, struct surface *s, int x, int y) {
     int cx = x + 30, cw = w->w - 60, cy = y + 192;
     ui_card(s, cx, cy, cw, 128);
     char cpu[64], line[64];
-    cpu_brand(cpu, sizeof cpu);
+    cpu_describe(cpu, sizeof cpu);
     const char *labels[] = { "Processor", "Memory", "Graphics", "Boot", "Up time" };
     char values[5][64];
     strncpy(values[0], cpu, 63);

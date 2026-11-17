@@ -1,4 +1,5 @@
 #include <gui/apps.h>
+#include <arch/smp.h>
 #include <gui/window_manager.h>
 #include <gui/ui.h>
 #include <kernel/syscall.h>
@@ -32,7 +33,7 @@ static uint64_t checked_at;
 static void detect(void) {
     int i = 0;
     items[i].name = "Processor";
-    cpu_brand(items[i].detail, sizeof items[i].detail);
+    cpu_describe(items[i].detail, sizeof items[i].detail);
     items[i++].state = WORKS;
 
     uint64_t mb = pmm_total_pages() * PAGE_SIZE / (1024 * 1024);
