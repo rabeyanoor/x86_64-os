@@ -2,8 +2,13 @@ bits 64
 
 section .text
 extern interrupt_dispatch
+extern giant_unlock
 
 isr_common:
+    test qword [rsp + 24], 3
+    jz .from_kernel
+    swapgs
+.from_kernel:
     push rax
     push rbx
     push rcx
@@ -38,12 +43,19 @@ isr_common:
     pop rbx
     pop rax
     add rsp, 16
+    test qword [rsp + 8], 3
+    jz .to_kernel
+    swapgs
+.to_kernel:
     iretq
 
 global signal_iret
 signal_iret:
     cli
-    mov rsp, rdi
+    mov rbx, rdi
+    and rsp, -16
+    call giant_unlock
+    mov rsp, rbx
     pop r15
     pop r14
     pop r13
@@ -60,6 +72,10 @@ signal_iret:
     pop rbx
     pop rax
     add rsp, 16
+    test qword [rsp + 8], 3
+    jz .signal_kernel
+    swapgs
+.signal_kernel:
     iretq
 
 %assign i 0

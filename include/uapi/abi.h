@@ -173,6 +173,9 @@ struct sys_info {
     uint64_t boot_ms;
     uint64_t syscalls;
     char boot_options[64];
+    uint64_t cpus;
+    uint64_t cpu_busy_ms[16];
+    uint64_t cpu_idle_ms[16];
 };
 
 enum { SCHED_FCFS, SCHED_SJF, SCHED_PRIORITY, SCHED_RR, SCHED_MLFQ };

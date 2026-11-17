@@ -24,6 +24,19 @@ _start:
     hlt
     jmp .halt
 
+global ap_start
+extern ap_main
+ap_start:
+    cli
+    mov rax, [rdi + 24]
+    mov rsp, [rax + 8]
+    xor ebp, ebp
+    call ap_main
+.ap_halt:
+    cli
+    hlt
+    jmp .ap_halt
+
 global gdt_load
 gdt_load:
     lgdt [rdi]

@@ -1,12 +1,9 @@
 bits 64
 
-section .bss
-global syscall_kernel_rsp
-syscall_kernel_rsp: resq 1
-syscall_user_rsp:   resq 1
-
 section .text
 extern syscall_dispatch
+extern giant_lock
+extern giant_unlock
 
 %macro RESTORE_AND_SYSRET 0
     pop rax
@@ -30,9 +27,10 @@ extern syscall_dispatch
 
 global syscall_entry
 syscall_entry:
-    mov [rel syscall_user_rsp], rsp
-    mov rsp, [rel syscall_kernel_rsp]
-    push qword [rel syscall_user_rsp]
+    swapgs
+    mov [gs:16], rsp
+    mov rsp, [gs:8]
+    push qword [gs:16]
     push rcx
     push r11
     push rbp
@@ -48,21 +46,39 @@ syscall_entry:
     push rsi
     push rdi
     push rax
+    call giant_lock
     mov rdi, rsp
     sti
     call syscall_dispatch
     cli
+    call giant_unlock
+    swapgs
     RESTORE_AND_SYSRET
 
 global fork_return
 fork_return:
     cli
-    mov rsp, rdi
+    mov rbx, rdi
+    and rsp, -16
+    call giant_unlock
+    mov rsp, rbx
+    swapgs
     RESTORE_AND_SYSRET
 
 global enter_user
 enter_user:
     cli
+    mov r12, rdi
+    mov r13, rsi
+    mov r14, rdx
+    mov r15, rcx
+    and rsp, -16
+    call giant_unlock
+    mov rdi, r12
+    mov rsi, r13
+    mov rdx, r14
+    mov rcx, r15
+    swapgs
     push qword 0x1B
     push rsi
     push qword 0x202

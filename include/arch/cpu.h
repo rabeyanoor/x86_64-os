@@ -6,6 +6,7 @@
 
 void fpu_init(void);
 void cpu_init(void);
+void cpu_ap_init(void);
 void cpu_brand(char *out, int size);
 
 struct cpu_protection {

@@ -42,6 +42,7 @@ struct thread {
     int has_run;
     struct mutex_s *waiting_on;
     int tid;
+    int idle;
 };
 
 struct sched_stats {
@@ -59,7 +60,15 @@ struct sched_stats {
 
 typedef void (*thread_fn)(void *arg);
 
+#define AP_HZ 100
+
+struct cpu;
+struct regs;
+
 void sched_init(void);
+struct thread *sched_add_cpu(struct cpu *c);
+void sched_idle_loop(void);
+void sched_tick_cpu(struct regs *r);
 struct thread *thread_create(const char *name, thread_fn fn, void *arg);
 struct thread *thread_create_ex(const char *name, thread_fn fn, void *arg, struct process *proc);
 __attribute__((noreturn)) void thread_exit(void);

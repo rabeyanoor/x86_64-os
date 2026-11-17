@@ -7,6 +7,10 @@
 #include <gui/console.h>
 #include <process/process.h>
 #include <mm/page_fault.h>
+#include <arch/smp.h>
+#include <arch/lapic.h>
+#include <drivers/timer.h>
+#include <process/scheduler.h>
 
 struct idt_entry {
     uint16_t offset_low;
@@ -54,6 +58,10 @@ void idt_init(void) {
     for (int i = 0; i < 256; i++)
         set_gate(i, isr_table[i], i == 8 ? 1 : 0, 0x8E);
     set_gate(0x80, isr_table[0x80], 0, 0xEE);
+    idt_load();
+}
+
+void idt_load(void) {
     struct idt_ptr ptr = { sizeof idt - 1, (uint64_t)idt };
     asm volatile ("lidt %0" : : "m"(ptr));
 }
@@ -111,9 +119,13 @@ static void exception(struct regs *r) {
     halt_forever();
 }
 
-void interrupt_dispatch(struct regs *r) {
+static void dispatch(struct regs *r) {
     if (r->vector < 32) {
         exception(r);
+    } else if (r->vector == VECTOR_APIC_TIMER) {
+        sched_tick_cpu(r);
+    } else if (r->vector == VECTOR_WAKE) {
+        sched_wake_idle();
     } else if (r->vector < 48) {
         uint8_t irq = r->vector - 32;
         if (pic_is_spurious(irq))
@@ -128,4 +140,29 @@ void interrupt_dispatch(struct regs *r) {
         if (r->cs & 3)
             signal_deliver_regs(r);
     }
+}
+
+void interrupt_dispatch(struct regs *r) {
+    if (r->vector == VECTOR_SPURIOUS)
+        return;
+    int timer = r->vector == 32 || r->vector == VECTOR_APIC_TIMER;
+    if (r->vector == 32)
+        pit_count();
+    if (r->vector == VECTOR_APIC_TIMER || r->vector == VECTOR_WAKE)
+        lapic_eoi();
+    if (giant_held()) {
+        dispatch(r);
+        return;
+    }
+    if (timer) {
+        if (!giant_trylock()) {
+            if (r->vector == 32)
+                pic_eoi(0);
+            return;
+        }
+    } else {
+        giant_lock();
+    }
+    dispatch(r);
+    giant_unlock();
 }

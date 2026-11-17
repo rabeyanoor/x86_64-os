@@ -42,6 +42,13 @@ static volatile struct limine_rsdp_request rsdp_request = {
 };
 
 __attribute__((used, section(".limine_requests")))
+static volatile struct limine_mp_request mp_request = {
+    .id = LIMINE_MP_REQUEST_ID,
+    .revision = 0,
+    .flags = 0
+};
+
+__attribute__((used, section(".limine_requests")))
 static volatile struct limine_firmware_type_request firmware_request = {
     .id = LIMINE_FIRMWARE_TYPE_REQUEST_ID,
     .revision = 0
@@ -99,6 +106,7 @@ int boot_info_collect(void) {
     info.memmap = memmap_request.response;
     info.hhdm_offset = hhdm_request.response->offset;
     info.rsdp = rsdp_request.response ? rsdp_request.response->address : 0;
+    info.mp = mp_request.response;
     if (module_request.response && module_request.response->module_count > 0) {
         struct limine_file *m = module_request.response->modules[0];
         info.initrd = m->address;

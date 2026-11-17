@@ -5,7 +5,7 @@
 
 static uint8_t clean_state[FPU_STATE_SIZE] __attribute__((aligned(16)));
 
-void fpu_init(void) {
+static void fpu_enable(void) {
     uint64_t cr0, cr4;
     asm volatile ("mov %%cr0, %0" : "=r"(cr0));
     cr0 &= ~(1UL << 2);
@@ -18,6 +18,10 @@ void fpu_init(void) {
     asm volatile ("fninit");
     uint32_t mxcsr = 0x1F80;
     asm volatile ("ldmxcsr %0" : : "m"(mxcsr));
+}
+
+void fpu_init(void) {
+    fpu_enable();
     fpu_save(clean_state);
     kprintf("[OK] FPU and SSE enabled\n");
 }
@@ -82,11 +86,27 @@ void cpu_protection(struct cpu_protection *out) {
 #endif
 }
 
-void cpu_init(void) {
-    uint64_t cr0, cr4;
+static void protect(void) {
+    uint64_t cr0;
     asm volatile ("mov %%cr0, %0" : "=r"(cr0));
     cr0 |= 1UL << 16;
     asm volatile ("mov %0, %%cr0" : : "r"(cr0));
+}
+
+void cpu_ap_init(void) {
+    protect();
+    if (smep) {
+        uint64_t cr4;
+        asm volatile ("mov %%cr4, %0" : "=r"(cr4));
+        cr4 |= 1UL << 20;
+        asm volatile ("mov %0, %%cr4" : : "r"(cr4));
+    }
+    fpu_enable();
+}
+
+void cpu_init(void) {
+    uint64_t cr4;
+    protect();
     uint32_t r[4];
     cpuid(0, 0, r);
     if (r[0] >= 7) {

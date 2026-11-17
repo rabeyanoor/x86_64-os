@@ -61,6 +61,7 @@ struct process {
     uint64_t sig_restorer;
     volatile uint32_t sig_pending;
     uint32_t sig_mask;
+    volatile int cpu;
     struct process *next;
 };
 

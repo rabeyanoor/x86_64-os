@@ -45,6 +45,7 @@ class Machine:
         boot = ["-cdrom", ISO, "-boot", "d"] if cdrom else []
         if not cdrom and not any("pflash" in a for a in EXTRA):
             boot += ["-drive", "if=pflash,unit=0,format=raw,file=%s,readonly=on" % OVMF]
+        smp = max(smp, int(os.environ.get("TEST_SMP", "1")))
         args = [QEMU, "-M", "q35", "-m", "512M", "-smp", str(smp), "-display", "none"] + boot + ["-no-reboot",
                 "-serial", "file:" + self.serial,
                 "-monitor", "unix:" + self.sock_path + ",server,nowait"]

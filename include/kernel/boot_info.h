@@ -14,6 +14,7 @@ struct boot_info {
     const char *loader_version;
     const char *cmdline;
     uint64_t rsdp;
+    struct limine_mp_response *mp;
 };
 
 int boot_info_collect(void);

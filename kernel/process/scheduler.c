@@ -7,13 +7,16 @@
 #include <mm/heap.h>
 #include <lib/string.h>
 #include <kernel/printk.h>
+#include <arch/smp.h>
 
 #define MLFQ_BOOST_MS 1000
 #define AGING_MS      500
 
-static struct thread *current;
-static struct thread *idle_thread;
-static struct thread *zombie;
+#define current (this_cpu()->current)
+#define idle_thread (this_cpu()->idle)
+#define zombie (this_cpu()->zombie)
+#define AP_TICKS (PIT_HZ / AP_HZ)
+
 static int started;
 static int policy = SCHED_RR;
 static uint64_t quantum = DEFAULT_QUANTUM_MS * PIT_HZ / 1000;
@@ -28,10 +31,23 @@ const char *sched_policy_name(int p) {
     return p >= 0 && p < SCHED_POLICIES ? policy_names[p] : "?";
 }
 
+static struct thread *pick(uint64_t now);
+
+void sched_idle_loop(void) {
+    for (;;) {
+        cli();
+        if (pick(pit_ticks()))
+            schedule();
+        giant_unlock();
+        asm volatile ("sti; hlt" ::: "memory");
+        cli();
+        giant_lock();
+    }
+}
+
 static void idle(void *arg) {
     (void)arg;
-    for (;;)
-        hlt();
+    sched_idle_loop();
 }
 
 void sched_init(void) {
@@ -44,6 +60,7 @@ void sched_init(void) {
     t->next = t;
     current = t;
     idle_thread = thread_create("idle", idle, 0);
+    idle_thread->idle = 1;
     started = 1;
     kprintf("[OK] Scheduler: %s, %lu ms quantum\n", policy_names[policy], quantum * 1000 / PIT_HZ);
 }
@@ -55,6 +72,26 @@ void sched_enqueue(struct thread *t) {
     t->next = current->next;
     current->next = t;
     irq_restore(flags);
+    if (t->proc)
+        smp_kick();
+}
+
+struct thread *sched_add_cpu(struct cpu *c) {
+    struct thread *t = kzalloc(sizeof *t);
+    if (!t)
+        panic("sched_add_cpu: out of memory");
+    t->id = 0;
+    t->state = THREAD_RUNNING;
+    t->has_run = 1;
+    t->idle = 1;
+    ksnprintf(t->name, sizeof t->name, "idle%d", c->index);
+    t->fpu = fpu_alloc_state();
+    struct thread *anchor = cpu_get(0)->idle;
+    t->next = anchor->next;
+    anchor->next = t;
+    current = t;
+    idle_thread = t;
+    return t;
 }
 
 struct thread *thread_current(void) {
@@ -105,7 +142,16 @@ static int better(struct thread *a, struct thread *b, uint64_t now) {
     return a->ready_since < b->ready_since;
 }
 
+static int runnable_here(struct thread *t, struct cpu *c) {
+    if (t->idle)
+        return 0;
+    if (!t->proc)
+        return c->index == 0;
+    return !t->proc->cpu || t->proc->cpu == c->index + 1;
+}
+
 static struct thread *pick(uint64_t now) {
+    struct cpu *c = this_cpu();
     struct thread *best = 0;
     struct thread *t = current;
     do {
@@ -114,7 +160,7 @@ static struct thread *pick(uint64_t now) {
             t->state = THREAD_READY;
             t->ready_since = t->queued_at = t->wake_tick;
         }
-        if (t->state == THREAD_READY && t != idle_thread && better(t, best, now))
+        if (t->state == THREAD_READY && runnable_here(t, c) && better(t, best, now))
             best = t;
     } while (t != current);
     return best;
@@ -160,6 +206,11 @@ void schedule(void) {
     }
     next->state = THREAD_RUNNING;
     next->slice_used = 0;
+    struct cpu *c = this_cpu();
+    if (prev->proc && prev->proc != next->proc && prev->proc->cpu == c->index + 1)
+        prev->proc->cpu = 0;
+    if (next->proc)
+        next->proc->cpu = c->index + 1;
     current = next;
     switches++;
     context_switch(prev, next);
@@ -196,17 +247,23 @@ static int must_preempt(uint64_t now) {
     }
 }
 
-void sched_tick(struct regs *r) {
-    (void)r;
-    if (!started)
+static void tick(uint64_t n) {
+    if (!started || !current)
         return;
     uint64_t now = pit_ticks();
-    total_ticks++;
+    struct cpu *c = this_cpu();
+    if (c->index == 0) {
+        total_ticks++;
+        if (current == idle_thread)
+            idle_ticks++;
+    }
     if (current == idle_thread)
-        idle_ticks++;
-    current->ticks++;
-    current->slice_used++;
-    current->burst++;
+        c->idle_ticks += n;
+    else
+        c->busy_ticks += n;
+    current->ticks += n;
+    current->slice_used += n;
+    current->burst += n;
     if (policy == SCHED_MLFQ && (now - last_boost) * 1000 / PIT_HZ >= MLFQ_BOOST_MS) {
         last_boost = now;
         struct thread *t = current;
@@ -217,6 +274,16 @@ void sched_tick(struct regs *r) {
     }
     if (must_preempt(now))
         schedule();
+}
+
+void sched_tick(struct regs *r) {
+    (void)r;
+    tick(1);
+}
+
+void sched_tick_cpu(struct regs *r) {
+    (void)r;
+    tick(AP_TICKS);
 }
 
 void sched_wake_idle(void) {
@@ -248,6 +315,8 @@ void thread_unblock(struct thread *t) {
     if (t->state == THREAD_BLOCKED) {
         t->state = THREAD_READY;
         t->ready_since = t->queued_at = pit_ticks();
+        if (t->proc)
+            smp_kick();
     }
     irq_restore(flags);
 }
@@ -257,6 +326,8 @@ void thread_wake(struct thread *t) {
     if (t->state == THREAD_SLEEPING || t->state == THREAD_BLOCKED) {
         t->state = THREAD_READY;
         t->ready_since = t->queued_at = pit_ticks();
+        if (t->proc)
+            smp_kick();
     }
     irq_restore(flags);
 }

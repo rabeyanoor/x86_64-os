@@ -40,6 +40,7 @@
 #include <mm/memtest.h>
 #include <arch/power.h>
 #include <arch/acpi.h>
+#include <arch/smp.h>
 
 static volatile uint64_t worker_count[3];
 static mutex_t counter_lock;
@@ -205,6 +206,7 @@ void kmain(void) {
         usb_init();
     tty_init();
     syscall_init();
+    smp_init();
     vfs_init(bi->initrd, bi->initrd_size);
     vfs_mount_disk();
     char installed[8];

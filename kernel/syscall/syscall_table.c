@@ -1,3 +1,4 @@
+#include <arch/smp.h>
 #include <process/signal.h>
 #include <kernel/syscall.h>
 #include <kernel/boot_info.h>
@@ -447,6 +448,12 @@ static int64_t sys_sysinfo(struct syscall_frame *f) {
     info.boot_ms = boot_ms;
     info.syscalls = syscall_count();
     strncpy(info.boot_options, boot_info()->cmdline, sizeof info.boot_options - 1);
+    info.cpus = (uint64_t)cpu_online_count();
+    for (int i = 0; i < 16 && i < MAX_CPUS; i++) {
+        struct cpu *c = cpu_get(i);
+        info.cpu_busy_ms[i] = c->busy_ticks * 1000 / PIT_HZ;
+        info.cpu_idle_ms[i] = c->idle_ticks * 1000 / PIT_HZ;
+    }
     return copy_to_user(f->rdi, &info, sizeof info);
 }
 

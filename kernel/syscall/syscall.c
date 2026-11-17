@@ -1,6 +1,7 @@
 #include <process/signal.h>
 #include <kernel/syscall.h>
 #include <arch/gdt.h>
+#include <arch/smp.h>
 #include <process/process.h>
 #include <mm/vmm.h>
 #include <mm/pmm.h>
@@ -14,7 +15,6 @@
 #define MSR_FMASK  0xC0000084
 
 extern void syscall_entry(void);
-extern uint64_t syscall_kernel_rsp;
 static uint64_t calls;
 
 static uint64_t rdmsr(uint32_t msr) {
@@ -27,16 +27,20 @@ static void wrmsr(uint32_t msr, uint64_t v) {
     asm volatile ("wrmsr" : : "c"(msr), "a"((uint32_t)v), "d"((uint32_t)(v >> 32)));
 }
 
-void syscall_init(void) {
+void syscall_cpu_init(void) {
     wrmsr(MSR_EFER, rdmsr(MSR_EFER) | 1);
     wrmsr(MSR_STAR, ((uint64_t)GDT_KERNEL_DATA << 48) | ((uint64_t)GDT_KERNEL_CODE << 32));
     wrmsr(MSR_LSTAR, (uint64_t)syscall_entry);
     wrmsr(MSR_FMASK, 0x700);
+}
+
+void syscall_init(void) {
+    syscall_cpu_init();
     kprintf("[OK] System calls: %d calls via the syscall instruction\n", SYS_COUNT);
 }
 
 void syscall_set_kernel_stack(uint64_t rsp) {
-    syscall_kernel_rsp = rsp;
+    this_cpu()->kernel_rsp = rsp;
 }
 
 uint64_t syscall_count(void) {
