@@ -143,7 +143,12 @@ build/initrd/usr/share/backgrounds/lake.png: build/gen/wallpaper.png
 	@mkdir -p $(dir $@)
 	cp $< $@
 
-$(INITRD): $(UPROGS) $(UFILES) $(PKGFILES) $(PKGINDEX) build/initrd/usr/share/backgrounds/lake.png
+build/initrd/usr/share/sounds/chime.wav: scripts/mkchime.py
+	@mkdir -p $(dir $@)
+	python3 scripts/mkchime.py $@
+
+$(INITRD): $(UPROGS) $(UFILES) $(PKGFILES) $(PKGINDEX) build/initrd/usr/share/backgrounds/lake.png \
+           build/initrd/usr/share/sounds/chime.wav
 	tar --format=ustar --owner=0 --group=0 -C build/initrd -cf $@ .
 
 $(LIMINE)/limine:

@@ -15,6 +15,8 @@
 #include <drivers/serial.h>
 #include <drivers/pci.h>
 #include <drivers/usb.h>
+#include <drivers/sound.h>
+#include <process/process.h>
 #include <arch/cpu.h>
 #include <arch/power.h>
 #include <mm/pmm.h>
@@ -46,7 +48,7 @@ static int page;
 
 static int savable(void) {
     return page != PAGE_ABOUT && page != PAGE_NETWORK && page != PAGE_DISPLAY && page != PAGE_USERS
-        && page != PAGE_BLUETOOTH && page != PAGE_SOUND && page != PAGE_POWER;
+        && page != PAGE_BLUETOOTH && page != PAGE_POWER;
 }
 
 static void row_label(struct surface *s, int x, int y, const char *label, const char *value) {
@@ -172,12 +174,30 @@ static void draw_display(struct surface *s, int x, int y, int w) {
 }
 
 static void draw_sound(struct surface *s, int x, int y, int w) {
+    const struct sound_info *snd = sound();
     int found = pci_count_class(0x04);
+    char line[96];
     ui_card(s, x, y, w, 90);
-    gfx_circle(s, x + 26, y + 26, 10, found ? UI_WARN : UI_MUTED);
+    gfx_circle(s, x + 26, y + 26, 10, snd->present ? UI_GOOD : found ? UI_WARN : UI_MUTED);
     ui_title(s, x + 46, y + 18, "Output device");
-    gfx_text(s, x + 46, y + 42, found ? "Audio hardware found; no driver yet." : "No audio device was found.", UI_DIM);
-    gfx_text(s, x + 46, y + 62, "Volume controls appear when sound is supported.", UI_DIM);
+    if (snd->present) {
+        ksnprintf(line, sizeof line, "%s, %s", snd->codec, snd->output);
+        ui_text_fit(s, x + 46, y + 42, w - 60, line, UI_DIM);
+        gfx_text(s, x + 46, y + 62, "48 kHz, 16-bit stereo", UI_DIM);
+    } else {
+        gfx_text(s, x + 46, y + 42, found ? "Audio hardware found; it is not supported yet." : "No audio device was found.",
+                 UI_DIM);
+        return;
+    }
+    ui_card(s, x, y + 106, w, 70);
+    gfx_text(s, x + 16, y + 118, "Volume", UI_TEXT);
+    ui_button(s, x + 16, y + 138, 30, 26, "-", 0);
+    ui_progress(s, x + 56, y + 147, w - 190, 8, settings.mute ? 0 : settings.volume);
+    ui_button(s, x + w - 124, y + 138, 30, 26, "+", 0);
+    ksnprintf(line, sizeof line, "%d%%", settings.volume);
+    gfx_text(s, x + w - 84, y + 143, settings.mute ? "Muted" : line, UI_DIM);
+    toggle_row(s, x, y + 192, w, "Sound", "Turn all sound on or off", !settings.mute);
+    ui_button(s, x, y + 264, 150, 34, "Test Sound", 1);
 }
 
 static void draw_power(struct surface *s, int x, int y, int w) {
@@ -343,6 +363,24 @@ static void settings_click(struct window *w, int x, int y) {
             power_reboot();
         if (ui_hit(px, py, 332, 90, 150, 34))
             power_shutdown();
+    } else if (page == PAGE_SOUND && sound()->present) {
+        if (ui_hit(px, py, 16, 138, 30, 26)) {
+            settings.volume = settings.volume >= 10 ? settings.volume - 10 : 0;
+            settings_apply();
+        }
+        if (ui_hit(px, py, pw - 124, 138, 30, 26)) {
+            settings.volume = settings.volume <= 90 ? settings.volume + 10 : 100;
+            settings_apply();
+        }
+        if (toggle_hit(px, py, 192, pw)) {
+            settings.mute = !settings.mute;
+            settings_apply();
+        }
+        if (ui_hit(px, py, 0, 264, 150, 34)) {
+            const char *argv[] = { "play", "/usr/share/sounds/chime.wav" };
+            process_spawn_as("/bin/play", 2, argv, (int)session_uid(), session_home());
+            serial_write("settings: test sound\n");
+        }
     } else if (page == PAGE_NOTIFICATIONS) {
         if (toggle_hit(px, py, 0, pw)) {
             settings.quiet = !settings.quiet;

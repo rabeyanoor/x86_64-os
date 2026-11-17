@@ -41,6 +41,7 @@
 #include <arch/power.h>
 #include <arch/acpi.h>
 #include <arch/smp.h>
+#include <drivers/sound.h>
 
 static volatile uint64_t worker_count[3];
 static mutex_t counter_lock;
@@ -209,6 +210,8 @@ void kmain(void) {
     smp_init();
     vfs_init(bi->initrd, bi->initrd_size);
     vfs_mount_disk();
+    if (!boot_flag_off("sound"))
+        hda_init();
     char installed[8];
     if (boot_option("installed", installed, sizeof installed))
         vfs_load_installed();

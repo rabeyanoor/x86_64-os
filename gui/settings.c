@@ -1,4 +1,5 @@
 #include <gui/settings.h>
+#include <drivers/sound.h>
 #include <gui/window_manager.h>
 #include <process/scheduler.h>
 #include <fs/vfs.h>
@@ -6,7 +7,7 @@
 #include <lib/printf.h>
 #include <lib/string.h>
 
-struct settings settings = { "x86_64-os", 0, 360, SCHED_RR, DEFAULT_QUANTUM_MS, MODE_DARK, 0, 0, 0, 1, "en_US", "us" };
+struct settings settings = { "x86_64-os", 0, 360, SCHED_RR, DEFAULT_QUANTUM_MS, MODE_DARK, 0, 0, 0, 1, "en_US", "us", 80, 0 };
 
 static const char *theme_names[THEMES] = { "blue", "green", "purple", "dark" };
 static const char *policy_names[] = { "fcfs", "sjf", "priority", "rr", "mlfq" };
@@ -74,6 +75,11 @@ static void apply_line(char *line) {
         settings.quiet = strcmp(val, "quiet") == 0;
     } else if (strcmp(key, "firewall") == 0) {
         settings.firewall = on_off(val);
+    } else if (strcmp(key, "volume") == 0) {
+        int v = parse_int(val);
+        settings.volume = v < 0 ? 0 : v > 100 ? 100 : v;
+    } else if (strcmp(key, "sound") == 0) {
+        settings.mute = !on_off(val);
     } else if (strcmp(key, "autoupdate") == 0) {
         settings.autoupdate = on_off(val);
     } else if (strcmp(key, "language") == 0) {
@@ -113,12 +119,14 @@ void settings_load(void) {
 void settings_apply(void) {
     sched_set_policy(settings.policy, settings.quantum_ms);
     net_block_incoming = settings.firewall;
+    sound_set_volume(settings.volume, settings.mute);
     wm_dirty();
 }
 
 int settings_save(void) {
     static const char *const own[] = { "hostname", "timezone", "scheduler", "quantum_ms", "theme", "mode", "pointer",
-                                       "notifications", "firewall", "autoupdate", "language", "keyboard" };
+                                       "notifications", "firewall", "autoupdate", "language", "keyboard", "volume",
+                                       "sound" };
     char old[1024], buf[1280];
     int n = 0, len = 0;
     struct file *f = vfs_open("/etc/config", O_READ);
@@ -131,12 +139,12 @@ int settings_save(void) {
     int h = settings.tz_minutes / 60;
     n = ksnprintf(buf, sizeof buf,
                   "hostname=%s\ntimezone=UTC%s%d\nscheduler=%s\nquantum_ms=%d\ntheme=%s\nmode=%s\npointer=%s\n"
-                  "notifications=%s\nfirewall=%s\nautoupdate=%s\nlanguage=%s\nkeyboard=%s\n",
+                  "notifications=%s\nfirewall=%s\nautoupdate=%s\nlanguage=%s\nkeyboard=%s\nvolume=%d\nsound=%s\n",
                   settings.hostname, h >= 0 ? "+" : "-", h >= 0 ? h : -h, policy_names[settings.policy],
                   settings.quantum_ms, theme_names[settings.theme], mode_names[settings.mode],
                   settings.large_pointer ? "large" : "normal", settings.quiet ? "quiet" : "show",
                   settings.firewall ? "on" : "off", settings.autoupdate ? "on" : "off", settings.language,
-                  settings.keyboard);
+                  settings.keyboard, settings.volume, settings.mute ? "off" : "on");
     char *line = old;
     while (*line) {
         char *end = line;
