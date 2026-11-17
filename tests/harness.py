@@ -38,14 +38,14 @@ def make_disk(path):
 
 
 class Machine:
-    def __init__(self, disk=None, network=False, hostfwd=None, qmp=False, cdrom=True, disk_bus="virtio"):
+    def __init__(self, disk=None, network=False, hostfwd=None, qmp=False, cdrom=True, disk_bus="virtio", nic="virtio-net-pci", smp=1):
         self.dir = tempfile.mkdtemp(prefix="x86_64-os-test-")
         self.serial = os.path.join(self.dir, "serial.log")
         self.sock_path = os.path.join(self.dir, "monitor.sock")
         boot = ["-cdrom", ISO, "-boot", "d"] if cdrom else []
         if not cdrom and not any("pflash" in a for a in EXTRA):
             boot += ["-drive", "if=pflash,unit=0,format=raw,file=%s,readonly=on" % OVMF]
-        args = [QEMU, "-M", "q35", "-m", "512M", "-display", "none"] + boot + ["-no-reboot",
+        args = [QEMU, "-M", "q35", "-m", "512M", "-smp", str(smp), "-display", "none"] + boot + ["-no-reboot",
                 "-serial", "file:" + self.serial,
                 "-monitor", "unix:" + self.sock_path + ",server,nowait"]
         self.qmp_path = os.path.join(self.dir, "qmp.sock") if qmp else None
@@ -60,7 +60,7 @@ class Machine:
             netdev = "user,id=net0"
             if hostfwd:
                 netdev += ",hostfwd=tcp:127.0.0.1:%d-:%d" % hostfwd
-            args += ["-netdev", netdev, "-device", "virtio-net-pci,netdev=net0,romfile="]
+            args += ["-netdev", netdev, "-device", "%s,netdev=net0,romfile=" % nic]
         else:
             args += ["-nic", "none"]
         self.proc = subprocess.Popen(args + EXTRA, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

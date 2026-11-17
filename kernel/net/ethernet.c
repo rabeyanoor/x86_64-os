@@ -6,6 +6,9 @@
 struct net_config net_cfg;
 int net_block_incoming;
 uint64_t net_blocked;
+const struct nic *net_nic;
+
+static const struct nic virtio_nic = { "virtio-net", virtio_net_send, virtio_net_poll, virtio_net_wait };
 
 static const uint8_t broadcast[ETH_ALEN] = { 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF };
 
@@ -35,7 +38,7 @@ int eth_send(const uint8_t *dst, uint16_t type, const void *payload, uint64_t le
     uint64_t total = len + 14 < 60 ? 60 : len + 14;
     if (len + 14 < 60)
         memset(frame + 14 + len, 0, 60 - 14 - len);
-    return virtio_net_send(frame, total);
+    return net_nic ? net_nic->send(frame, total) : -EIO;
 }
 
 void eth_receive(const uint8_t *frame, uint64_t len) {
@@ -66,15 +69,15 @@ static void netd(void *arg) {
     int quiet = 0, announced = 0;
     for (;;) {
         int n, any = 0;
-        while ((n = virtio_net_poll(frame, sizeof frame)) != 0) {
+        while ((n = net_nic->poll(frame, sizeof frame)) != 0) {
             if (n > 0)
                 eth_receive(frame, n);
             any = 1;
         }
-        if (virtio_net_wait()) {
+        if (net_nic->wait()) {
             if (!announced) {
                 announced = 1;
-                kprintf("[OK] Network: virtio-net now waits for interrupts\n");
+                kprintf("[OK] Network: %s now waits for interrupts\n", net_nic->name);
             }
             continue;
         }
@@ -100,7 +103,9 @@ static void dhcp_thread(void *arg) {
 }
 
 void net_init(void) {
-    if (virtio_net_init())
+    if (virtio_net_init() == 0)
+        net_nic = &virtio_nic;
+    else if (e1000_init() != 0)
         return;
     thread_create("netd", netd, 0);
     thread_create("dhcp", dhcp_thread, 0);

@@ -29,10 +29,20 @@ extern struct net_config net_cfg;
 extern int net_block_incoming;
 extern uint64_t net_blocked;
 
+struct nic {
+    const char *name;
+    int (*send)(const void *frame, uint64_t len);
+    int (*poll)(void *frame, uint64_t max);
+    int (*wait)(void);
+};
+
+extern const struct nic *net_nic;
+
 int virtio_net_init(void);
 int virtio_net_send(const void *frame, uint64_t len);
 int virtio_net_poll(void *frame, uint64_t max);
 int virtio_net_wait(void);
+int e1000_init(void);
 
 void net_init(void);
 uint16_t net_checksum(const void *data, uint64_t len, uint32_t initial);
