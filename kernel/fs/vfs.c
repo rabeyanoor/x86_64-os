@@ -1,4 +1,5 @@
 #include <fs/vfs.h>
+#include <fs/ext2.h>
 #include <fs/ramfs.h>
 #include <fs/fat32.h>
 #include <fs/initramfs.h>
@@ -290,6 +291,12 @@ int vfs_mount(const char *source, const char *target, const char *type) {
             else if (fat_mount())
                 r = -EINVAL;
             slot->ops = &fat32_ops;
+        } else if (strcmp(type, "ext2") == 0) {
+            if (strcmp(source, "/dev/vda") != 0)
+                r = -ENOENT;
+            else
+                r = ext2_mount();
+            slot->ops = &ext2_ops;
         } else {
             r = -EINVAL;
         }
@@ -410,6 +417,8 @@ void vfs_mount_disk(void) {
     devfs_add("vda", 0600, dev_disk_ops());
     if (vfs_mount("/dev/vda", "/disk", "fat32") == 0)
         kprintf("[OK] Mounted /dev/vda (fat32) at /disk\n");
+    else if (vfs_mount("/dev/vda", "/disk", "ext2") == 0)
+        kprintf("[OK] Mounted /dev/vda (ext2) at /disk\n");
 }
 
 static int copy_file(const char *from, const char *to, uint32_t mode) {

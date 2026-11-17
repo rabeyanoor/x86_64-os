@@ -37,6 +37,7 @@ enum {
 #define EINVAL      22
 #define EMFILE      24
 #define ENOSPC      28
+#define EROFS       30
 #define ENOSYS      38
 #define ENOTEMPTY   39
 #define ECHILD      10

@@ -19,6 +19,7 @@ const char *strerror(int err) {
     case EINVAL: return "invalid argument";
     case EMFILE: return "too many open files";
     case ENOSPC: return "no space left on device";
+    case EROFS: return "read-only file system";
     case ENOSYS: return "function not implemented";
     case ENOTEMPTY: return "directory not empty";
     case ETIMEDOUT: return "timed out";
