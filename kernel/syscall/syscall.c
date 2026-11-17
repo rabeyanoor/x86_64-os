@@ -94,7 +94,7 @@ void syscall_dispatch(struct syscall_frame *f) {
     struct process *p = process_current();
     calls++;
     uint64_t n = f->rax;
-    int64_t r = n < SYS_COUNT && syscall_table[n] ? syscall_table[n](f) : -ENOSYS;
+    int64_t r = p->linux_abi ? linux_syscall(f) : n < SYS_COUNT && syscall_table[n] ? syscall_table[n](f) : -ENOSYS;
     f->rax = r;
     if (p->killed)
         process_exit(-9);

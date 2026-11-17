@@ -25,4 +25,9 @@ __restore_rt:
     syscall
     ud2
 
+section .note.x86os note alloc noexec nowrite align=4
+    dd 10, 4, 1
+    db "x86_64-os", 0, 0, 0
+    dd 1
+
 section .note.GNU-stack noalloc noexec nowrite progbits

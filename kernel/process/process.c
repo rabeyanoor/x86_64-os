@@ -1,3 +1,4 @@
+#include <gui/session.h>
 #include <process/signal.h>
 #include <mm/mmap.h>
 #include <process/process.h>
@@ -92,7 +93,78 @@ struct image {
     uint64_t *pml4;
     uint64_t entry, top, rsp, argv;
     int64_t owner;
+    int linux_abi;
 };
+
+static int setup_linux_stack(uint64_t *pml4, int argc, const char *const *argv, const struct elf_info *e,
+                             uint32_t uid, uint64_t *rsp, uint64_t *argv_out) {
+    for (int i = 1; i <= STACK_EAGER; i++) {
+        uint64_t phys = pmm_alloc();
+        if (!phys || !vmm_map_in(pml4, STACK_TOP - i * PAGE_SIZE, phys, PTE_USER | PTE_WRITE | PTE_NX))
+            return -1;
+    }
+    struct process *cur = process_current();
+    char home[PATH_MAX + 8], pwd[PATH_MAX + 8];
+    const char *h = session_home();
+    ksnprintf(home, sizeof home, "HOME=%s", h && h[0] ? h : "/");
+    ksnprintf(pwd, sizeof pwd, "PWD=%s", cur ? cur->cwd : "/");
+    const char *env[] = { "PATH=/bin", home, pwd, "TERM=linux", "SHELL=/bin/shell" };
+    int envc = (int)(sizeof env / sizeof *env);
+    uint64_t sp = STACK_TOP, argp[MAX_ARGS], envp[8];
+    for (int i = argc - 1; i >= 0; i--) {
+        uint64_t len = strlen(argv[i]) + 1;
+        sp -= len;
+        if (write_user(pml4, sp, argv[i], len))
+            return -1;
+        argp[i] = sp;
+    }
+    for (int i = envc - 1; i >= 0; i--) {
+        uint64_t len = strlen(env[i]) + 1;
+        sp -= len;
+        if (write_user(pml4, sp, env[i], len))
+            return -1;
+        envp[i] = sp;
+    }
+    sp -= 8;
+    uint64_t platform = sp;
+    if (write_user(pml4, sp, "x86_64", 7))
+        return -1;
+    sp &= ~0xFUL;
+    sp -= 16;
+    uint64_t random = sp;
+    uint64_t seed[2];
+    uint32_t lo, hi;
+    asm volatile ("rdtsc" : "=a"(lo), "=d"(hi));
+    seed[0] = ((uint64_t)hi << 32 | lo) * 0x9E3779B97F4A7C15ULL;
+    seed[1] = seed[0] ^ (uint64_t)uptime_ms() * 0xBF58476D1CE4E5B9ULL ^ (uint64_t)argc;
+    if (write_user(pml4, sp, seed, 16))
+        return -1;
+    uint64_t vec[1 + MAX_ARGS + 1 + 8 + 1 + 32];
+    int n = 0;
+    vec[n++] = (uint64_t)argc;
+    for (int i = 0; i < argc; i++)
+        vec[n++] = argp[i];
+    vec[n++] = 0;
+    for (int i = 0; i < envc; i++)
+        vec[n++] = envp[i];
+    vec[n++] = 0;
+    uint64_t aux[][2] = {
+        { 3, e->phdr }, { 4, 56 }, { 5, (uint64_t)e->phnum }, { 6, PAGE_SIZE }, { 7, 0 }, { 8, 0 },
+        { 9, e->entry }, { 11, uid }, { 12, uid }, { 13, uid }, { 14, uid }, { 15, platform }, { 17, 100 },
+        { 23, 0 }, { 25, random }, { 0, 0 },
+    };
+    for (unsigned i = 0; i < sizeof aux / sizeof *aux; i++) {
+        vec[n++] = aux[i][0];
+        vec[n++] = aux[i][1];
+    }
+    sp -= (uint64_t)n * 8;
+    sp &= ~0xFUL;
+    if (write_user(pml4, sp, vec, (uint64_t)n * 8))
+        return -1;
+    *rsp = sp;
+    *argv_out = sp + 8;
+    return 0;
+}
 
 static int load_image(const char *path, int argc, const char *const *argv, struct image *img) {
     if (argc > MAX_ARGS)
@@ -112,10 +184,22 @@ static int load_image(const char *path, int argc, const char *const *argv, struc
     vfs_close(f);
     if (r == 0 && !(img->pml4 = vmm_new_space()))
         r = -ENOMEM;
-    if (r == 0 && (elf_load(img->pml4, data, st.size, &img->entry, &img->top)
-                || setup_stack(img->pml4, argc, argv, &img->rsp, &img->argv))) {
+    struct elf_info e;
+    if (r == 0 && elf_load(img->pml4, data, st.size, &e)) {
         vmm_free_space(img->pml4);
         r = -ENOEXEC;
+    }
+    if (r == 0) {
+        img->entry = e.entry;
+        img->top = e.top;
+        img->linux_abi = !e.native;
+        int bad = img->linux_abi
+                ? setup_linux_stack(img->pml4, argc, argv, &e, cur ? cur->uid : 0, &img->rsp, &img->argv)
+                : setup_stack(img->pml4, argc, argv, &img->rsp, &img->argv);
+        if (bad) {
+            vmm_free_space(img->pml4);
+            r = -ENOEXEC;
+        }
     }
     kfree(data);
     return r;
@@ -262,6 +346,7 @@ int process_spawn_as(const char *path, int argc, const char *const *argv, int ui
     p->user_rsp = img.rsp;
     p->argc = argc;
     p->argv = img.argv;
+    p->linux_abi = img.linux_abi;
     sem_init(&p->child_exit, 0);
     if (parent) {
         for (int i = 0; i < 3; i++)
@@ -293,6 +378,8 @@ int process_execve(struct syscall_frame *f, const char *path, int argc, const ch
     irq_restore(flags);
     vmm_free_space(old);
     p->nvmas = 0;
+    p->linux_abi = img.linux_abi;
+    thread_set_fs(thread_current(), 0);
     signal_exec(p);
     if (img.owner >= 0)
         p->uid = (uint32_t)img.owner;
@@ -342,11 +429,13 @@ int process_fork(struct syscall_frame *f) {
     p->uid = parent->uid;
     p->ruid = parent->ruid;
     p->priority = parent->priority;
+    p->linux_abi = parent->linux_abi;
     for (int i = 0; i < MAX_FDS; i++)
         p->fds[i] = vfs_dup(parent->fds[i]);
     sem_init(&p->child_exit, 0);
     uint64_t flags = irq_save();
     link_process(p, fork_start);
+    p->thread->fs_base = thread_current()->fs_base;
     fpu_save(p->thread->fpu);
     irq_restore(flags);
     return p->pid;

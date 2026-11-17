@@ -62,6 +62,7 @@ struct process {
     volatile uint32_t sig_pending;
     uint32_t sig_mask;
     volatile int cpu;
+    int linux_abi;
     struct process *next;
 };
 

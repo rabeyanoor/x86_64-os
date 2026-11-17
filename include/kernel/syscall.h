@@ -18,6 +18,7 @@ void syscall_init(void);
 void syscall_set_kernel_stack(uint64_t rsp);
 void syscall_cpu_init(void);
 uint64_t syscall_count(void);
+int64_t linux_syscall(struct syscall_frame *f);
 __attribute__((noreturn)) void enter_user(uint64_t rip, uint64_t rsp, uint64_t arg0, uint64_t arg1);
 
 int user_check(uint64_t addr, uint64_t len, int write);

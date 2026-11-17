@@ -6,6 +6,7 @@ PHDRS
     text   PT_LOAD FLAGS(5);
     rodata PT_LOAD FLAGS(4);
     data   PT_LOAD FLAGS(6);
+    note   PT_NOTE FLAGS(4);
 }
 
 SECTIONS
@@ -15,6 +16,7 @@ SECTIONS
 
     . = ALIGN(4096);
     .rodata : { *(.rodata .rodata.*) } :rodata
+    .note.x86os : { KEEP(*(.note.x86os)) } :rodata :note
 
     . = ALIGN(4096);
     .data : { *(.data .data.*) } :data

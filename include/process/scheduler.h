@@ -43,6 +43,7 @@ struct thread {
     struct mutex_s *waiting_on;
     int tid;
     int idle;
+    uint64_t fs_base;
 };
 
 struct sched_stats {
@@ -85,6 +86,7 @@ void sched_enqueue(struct thread *t);
 void thread_free(struct thread *t);
 void context_init(struct thread *t, thread_fn fn, void *arg);
 void context_switch(struct thread *prev, struct thread *next);
+void thread_set_fs(struct thread *t, uint64_t base);
 
 int sched_set_policy(int policy, uint64_t quantum_ms);
 const char *sched_policy_name(int policy);

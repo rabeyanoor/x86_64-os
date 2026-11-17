@@ -18,10 +18,30 @@ struct elf_phdr {
 } __attribute__((packed));
 
 #define PT_LOAD 1
+#define PT_NOTE 4
+#define PT_PHDR 6
 #define PF_X 1
 #define PF_W 2
 
-int elf_load(uint64_t *pml4, const uint8_t *image, uint64_t size, uint64_t *entry, uint64_t *top) {
+static int is_native(const uint8_t *image, uint64_t size, const struct elf_phdr *ph) {
+    if (ph->offset > size || ph->filesz > size - ph->offset)
+        return 0;
+    const uint8_t *p = image + ph->offset, *end = p + ph->filesz;
+    while (p + 12 <= end) {
+        uint32_t namesz, descsz;
+        memcpy(&namesz, p, 4);
+        memcpy(&descsz, p + 4, 4);
+        uint64_t len = 12 + ((namesz + 3) & ~3u) + ((descsz + 3) & ~3u);
+        if (len > (uint64_t)(end - p))
+            return 0;
+        if (namesz == 10 && memcmp(p + 12, "x86_64-os", 10) == 0)
+            return 1;
+        p += len;
+    }
+    return 0;
+}
+
+int elf_load(uint64_t *pml4, const uint8_t *image, uint64_t size, struct elf_info *out) {
     const struct elf_header *h = (const struct elf_header *)image;
     if (size < sizeof *h || memcmp(h->ident, "\x7f" "ELF", 4) != 0)
         return -1;
@@ -34,8 +54,15 @@ int elf_load(uint64_t *pml4, const uint8_t *image, uint64_t size, uint64_t *entr
         return -1;
 
     uint64_t highest = 0;
+    memset(out, 0, sizeof *out);
     for (int i = 0; i < h->phnum; i++) {
         const struct elf_phdr *ph = (const struct elf_phdr *)(image + h->phoff) + i;
+        if (ph->type == PT_NOTE && is_native(image, size, ph))
+            out->native = 1;
+        if (ph->type == PT_PHDR)
+            out->phdr = ph->vaddr;
+        if (ph->type == PT_LOAD && ph->offset == 0 && !out->phdr)
+            out->phdr = ph->vaddr + h->phoff;
         if (ph->type != PT_LOAD || ph->memsz == 0)
             continue;
         if (ph->filesz > size || ph->offset > size - ph->filesz || ph->filesz > ph->memsz)
@@ -70,7 +97,8 @@ int elf_load(uint64_t *pml4, const uint8_t *image, uint64_t size, uint64_t *entr
         if (end > highest)
             highest = end;
     }
-    *entry = h->entry;
-    *top = highest;
+    out->entry = h->entry;
+    out->top = highest;
+    out->phnum = h->phnum;
     return 0;
 }
