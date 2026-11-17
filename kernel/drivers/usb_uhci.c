@@ -54,24 +54,12 @@ struct qh {
     uint32_t pad[2];
 } __attribute__((packed, aligned(16)));
 
-struct hid_field {
-    int offset, size;
-    int32_t max;
-};
-
-struct hid_layout {
-    int report_id;
-    struct hid_field buttons, x, y;
-};
-
 struct hid_state {
-    struct hid_layout layout;
+    struct usb_hid hid;
     struct qh *qh;
     struct td *td;
     uint8_t *buf;
     int toggle;
-    uint8_t last[8];
-    struct usb_device *dev;
 };
 
 static uint16_t io;
@@ -79,7 +67,6 @@ static uint32_t *frames;
 static struct qh *control_qh;
 static struct td *tds;
 static uint8_t *dma;
-static struct usb_device devices[USB_MAX_DEVICES];
 static int device_count;
 static struct hid_state hids[USB_MAX_DEVICES];
 static int hid_count;
@@ -170,15 +157,7 @@ static void read_string(struct usb_device *d, int index, char *out, int size) {
     if (!index)
         return;
     uint8_t buf[64];
-    int n = get_descriptor(d, 3, index, buf, sizeof buf);
-    if (n < 2)
-        return;
-    int chars = (buf[0] - 2) / 2, k = 0;
-    for (int i = 0; i < chars && k < size - 1 && 2 + i * 2 < n; i++) {
-        uint8_t c = buf[2 + i * 2];
-        out[k++] = c >= 32 && c < 127 ? (char)c : '?';
-    }
-    out[k] = 0;
+    usb_string(buf, get_descriptor(d, 3, index, buf, sizeof buf), out, size);
 }
 
 static void port_reset(int port) {
@@ -198,73 +177,6 @@ static void port_reset(int port) {
     }
 }
 
-static int parse_report(const uint8_t *r, int len, struct hid_layout *out) {
-    uint32_t page = 0, size = 0, count = 0, usage_min = 0, usage_max = 0;
-    int32_t logical_max = 0;
-    uint32_t usages[16];
-    int nusages = 0, bit = 0, absolute = 0;
-    memset(out, 0, sizeof *out);
-    for (int i = 0; i < len;) {
-        uint8_t prefix = r[i];
-        if (prefix == 0xFE) {
-            i += 3 + (i + 1 < len ? r[i + 1] : 0);
-            continue;
-        }
-        int n = (prefix & 3) == 3 ? 4 : prefix & 3;
-        if (i + 1 + n > len)
-            break;
-        uint32_t value = 0;
-        for (int k = 0; k < n; k++)
-            value |= (uint32_t)r[i + 1 + k] << (8 * k);
-        int32_t svalue = n == 1 ? (int8_t)value : n == 2 ? (int16_t)value : (int32_t)value;
-        int type = (prefix >> 2) & 3, tag = prefix >> 4;
-        i += 1 + n;
-        if (type == 1) {
-            if (tag == 0) page = value;
-            else if (tag == 2) logical_max = svalue;
-            else if (tag == 7) size = value;
-            else if (tag == 8) {
-                if (out->report_id && out->report_id != (int)value)
-                    break;
-                out->report_id = (int)value;
-                if (bit == 0)
-                    bit = 8;
-            } else if (tag == 9) count = value;
-        } else if (type == 2) {
-            if (tag == 0 && nusages < 16) usages[nusages++] = value & 0xFFFF;
-            else if (tag == 1) usage_min = value;
-            else if (tag == 2) usage_max = value;
-        } else if (type == 0) {
-            if (tag == 8 && !(value & 1)) {
-                for (uint32_t f = 0; f < count; f++) {
-                    uint32_t usage = f < (uint32_t)nusages ? usages[f] : nusages ? usages[nusages - 1] : usage_min + f;
-                    int at = bit + (int)(f * size);
-                    if (page == 9 && !out->buttons.size) {
-                        out->buttons = (struct hid_field){ at, (int)(count * size), 0 };
-                    } else if (page == 1 && (usage == 0x30 || usage == 0x31)) {
-                        struct hid_field *fld = usage == 0x30 ? &out->x : &out->y;
-                        *fld = (struct hid_field){ at, (int)size, logical_max };
-                        absolute = !(value & 4);
-                    }
-                }
-            }
-            if (tag == 8)
-                bit += (int)(size * count);
-            nusages = 0;
-            usage_min = usage_max = 0;
-        }
-    }
-    return absolute && out->x.size && out->y.size && out->x.max > 0 && out->y.max > 0 ? 0 : -1;
-}
-
-static uint32_t bits(const uint8_t *buf, int offset, int size) {
-    uint32_t v = 0;
-    for (int i = 0; i < size && i < 32; i++)
-        if (buf[(offset + i) / 8] & (1 << ((offset + i) % 8)))
-            v |= 1u << i;
-    return v;
-}
-
 static void setup_hid(struct usb_device *d) {
     if (hid_count >= 8 || !d->int_ep)
         return;
@@ -272,7 +184,7 @@ static void setup_hid(struct usb_device *d) {
     if (d->hid == USB_HID_TABLET) {
         uint8_t report[256];
         int n = control(d->addr, d->low_speed, d->max_packet, 0x81, 6, 0x2200, d->iface, report, sizeof report);
-        if (n <= 0 || parse_report(report, n, &h->layout)) {
+        if (n <= 0 || usb_hid_layout(report, n, &h->hid.layout)) {
             d->hid = USB_HID_NONE;
             return;
         }
@@ -281,7 +193,7 @@ static void setup_hid(struct usb_device *d) {
         control(d->addr, d->low_speed, d->max_packet, 0x21, 0x0B, 0, d->iface, 0, 0);
         control(d->addr, d->low_speed, d->max_packet, 0x21, 0x0A, 0, d->iface, 0, 0);
     }
-    h->dev = d;
+    h->hid.dev = d;
     h->qh = (struct qh *)(dma + HID_AREA + hid_count * 128);
     h->td = (struct td *)(dma + HID_AREA + hid_count * 128 + 32);
     h->buf = dma + HID_AREA + hid_count * 128 + 64;
@@ -300,8 +212,6 @@ static void setup_hid(struct usb_device *d) {
 }
 
 static int enumerate(int port) {
-    if (device_count >= USB_MAX_DEVICES)
-        return -1;
     uint16_t s = inw(io + PORTSC + port * 2);
     if (!(s & PORT_CONNECT))
         return -1;
@@ -309,8 +219,9 @@ static int enumerate(int port) {
     s = inw(io + PORTSC + port * 2);
     if (!(s & PORT_ENABLE))
         return -1;
-    struct usb_device *d = &devices[device_count];
-    memset(d, 0, sizeof *d);
+    struct usb_device *d = usb_new_device();
+    if (!d)
+        return -1;
     d->port = port + 1;
     d->low_speed = (s & PORT_LOWSPEED) != 0;
     d->max_packet = 8;
@@ -334,103 +245,16 @@ static int enumerate(int port) {
         total = sizeof desc;
     if (total < 9 || get_descriptor(d, 2, 0, desc, total) < total)
         return -1;
-    int config = desc[5];
-    for (int off = 0; off + 2 <= total && desc[off] >= 2 && off + desc[off] <= total; off += desc[off]) {
-        if (desc[off + 1] == 4 && desc[off] >= 9 && !d->hid) {
-            d->cls = desc[off + 5];
-            d->subclass = desc[off + 6];
-            d->protocol = desc[off + 7];
-            d->iface = desc[off + 2];
-            if (d->cls == 3 && d->subclass == 1)
-                d->hid = d->protocol == 1 ? USB_HID_KEYBOARD : d->protocol == 2 ? USB_HID_MOUSE : USB_HID_NONE;
-            else if (d->cls == 3)
-                d->hid = USB_HID_TABLET;
-        } else if (desc[off + 1] == 5 && desc[off] >= 7 && (desc[off + 2] & 0x80) && (desc[off + 3] & 3) == 3 && !d->int_ep) {
-            d->int_ep = desc[off + 2];
-            d->int_maxp = desc[off + 4] | desc[off + 5] << 8;
-        }
-    }
+    int config = usb_parse_config(d, desc, total);
     read_string(d, iproduct, d->product_name, sizeof d->product_name);
     read_string(d, imaker, d->manufacturer, sizeof d->manufacturer);
     if (control(d->addr, d->low_speed, d->max_packet, 0x00, 9, (uint16_t)config, 0, 0, 0) < 0)
         return -1;
-    d->used = 1;
     device_count++;
+    usb_add_device(d);
     if (d->hid)
         setup_hid(d);
-    kprintf("[OK] USB device %d: %04x:%04x %s\n", d->addr, d->vendor, d->product,
-            d->product_name[0] ? d->product_name : "(no name)");
     return 0;
-}
-
-static const char normal[] = "abcdefghijklmnopqrstuvwxyz1234567890\n\x1b\b\t -=[]\\#;'`,./";
-static const char shifted[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ!@#$%^&*()\n\x1b\b\t _+{}|~:\"~<>?";
-
-static int usage_to_key(uint8_t usage, uint8_t mods) {
-    if (usage >= 0x04 && usage <= 0x38) {
-        char c = (mods & 0x22) ? shifted[usage - 4] : normal[usage - 4];
-        if ((mods & 0x11) && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')))
-            c &= 0x1F;
-        return (uint8_t)c;
-    }
-    switch (usage) {
-    case 0x3A: return KEY_F1;
-    case 0x3B: return KEY_F2;
-    case 0x3C: return KEY_F3;
-    case 0x3D: return KEY_F4;
-    case 0x3E: return KEY_F5;
-    case 0x3F: return KEY_F6;
-    case 0x40: return KEY_F7;
-    case 0x41: return KEY_F8;
-    case 0x42: return KEY_F9;
-    case 0x43: return KEY_F10;
-    case 0x46: return KEY_PRINT;
-    case 0x4F: return KEY_RIGHT;
-    case 0x50: return KEY_LEFT;
-    case 0x51: return KEY_DOWN;
-    case 0x52: return KEY_UP;
-    }
-    return 0;
-}
-
-static void keyboard_report(struct hid_state *h, const uint8_t *r) {
-    for (int i = 2; i < 8; i++) {
-        if (!r[i])
-            continue;
-        int seen = 0;
-        for (int j = 2; j < 8; j++)
-            seen |= h->last[j] == r[i];
-        if (seen)
-            continue;
-        int key = usage_to_key(r[i], r[0]);
-        if (key) {
-            struct input_event ev = { .type = INPUT_KEY, .key = (uint16_t)key, .pressed = true };
-            input_push(&ev);
-        }
-    }
-    memcpy(h->last, r, 8);
-}
-
-static void mouse_report(const uint8_t *r) {
-    struct input_event ev = { .type = INPUT_MOUSE, .buttons = r[0] & 7,
-                              .dx = (int8_t)r[1], .dy = (int8_t)r[2] };
-    input_push(&ev);
-}
-
-static void tablet_report(struct hid_state *h, const uint8_t *r, int len) {
-    struct hid_layout *l = &h->layout;
-    if (l->report_id && r[0] != l->report_id)
-        return;
-    if ((l->x.offset + l->x.size + 7) / 8 > len || (l->y.offset + l->y.size + 7) / 8 > len)
-        return;
-    uint32_t x = bits(r, l->x.offset, l->x.size), y = bits(r, l->y.offset, l->y.size);
-    if (x > (uint32_t)l->x.max) x = (uint32_t)l->x.max;
-    if (y > (uint32_t)l->y.max) y = (uint32_t)l->y.max;
-    struct input_event ev = { .type = INPUT_MOUSE, .absolute = 1,
-                              .buttons = (uint8_t)(l->buttons.size ? bits(r, l->buttons.offset, l->buttons.size > 3 ? 3 : l->buttons.size) : 0),
-                              .x = (uint16_t)(x * 65535u / (uint32_t)l->x.max),
-                              .y = (uint16_t)(y * 65535u / (uint32_t)l->y.max) };
-    input_push(&ev);
 }
 
 static void usbd(void *arg) {
@@ -441,18 +265,14 @@ static void usbd(void *arg) {
             uint32_t st = h->td->status;
             if (st & TD_ACTIVE)
                 continue;
+            struct usb_device *dev = h->hid.dev;
             if (!(st & TD_ERRORS)) {
-                if (h->dev->hid == USB_HID_KEYBOARD)
-                    keyboard_report(h, h->buf);
-                else if (h->dev->hid == USB_HID_MOUSE)
-                    mouse_report(h->buf);
-                else if (h->dev->hid == USB_HID_TABLET)
-                    tablet_report(h, h->buf, (int)((st + 1) & 0x7FF));
+                usb_hid_input(&h->hid, h->buf, (int)((st + 1) & 0x7FF));
                 h->toggle ^= 1;
             }
-            int len = h->dev->int_maxp > 8 ? 8 : h->dev->int_maxp;
-            h->td->token = token(PID_IN, h->dev->addr, h->dev->int_ep & 0x0F, h->toggle, len);
-            h->td->status = TD_ACTIVE | TD_CERR | (h->dev->low_speed ? TD_LS : 0);
+            int len = dev->int_maxp > 8 ? 8 : dev->int_maxp;
+            h->td->token = token(PID_IN, dev->addr, dev->int_ep & 0x0F, h->toggle, len);
+            h->td->status = TD_ACTIVE | TD_CERR | (dev->low_speed ? TD_LS : 0);
             __atomic_thread_fence(__ATOMIC_SEQ_CST);
             h->qh->element = phys(h->td);
         }
@@ -460,7 +280,7 @@ static void usbd(void *arg) {
     }
 }
 
-int usb_init(void) {
+int uhci_init(void) {
     struct pci_device d;
     if (!pci_find_class(0x0C, 0x03, 0x00, 0, &d))
         return -1;
@@ -498,8 +318,4 @@ int usb_init(void) {
     if (hid_count)
         thread_create("usbd", usbd, 0);
     return 0;
-}
-
-const struct usb_device *usb_get(int index) {
-    return index >= 0 && index < device_count ? &devices[index] : 0;
 }
