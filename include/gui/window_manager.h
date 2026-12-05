@@ -20,6 +20,7 @@ struct window {
     void (*key)(struct window *win, int key);
     void (*click)(struct window *win, int x, int y);
     void (*resize)(struct window *win);
+    void (*scroll)(struct window *win, int delta);
     void *data;
     struct window *above;
     int resizable, min_w, min_h;
@@ -44,6 +45,7 @@ void wm_toggle(struct window *win);
 void wm_mouse(int dx, int dy, uint8_t buttons);
 void wm_mouse_at(uint16_t x, uint16_t y, uint8_t buttons);
 void wm_key(int key);
+void wm_wheel(int delta);
 void wm_lock(void);
 void wm_unlock(void);
 void wm_dirty(void);
