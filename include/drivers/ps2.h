@@ -11,3 +11,4 @@ int ps2_present(void);
 void ps2_wait_read(void);
 void keyboard_init(void);
 void mouse_init(void);
+void ps2_mouse_byte(uint8_t b);
