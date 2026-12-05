@@ -96,6 +96,7 @@ static void exception(struct regs *r) {
         process_exit(-128 - (int)r->vector);
     }
     console_hook = 0;
+    console_quiet = 0;
     kprintf("\n\n!!! CPU EXCEPTION %lu: %s (error code 0x%lx)\n",
             r->vector, exception_names[r->vector], r->error);
     if (r->vector == 14) {
@@ -119,13 +120,31 @@ static void exception(struct regs *r) {
     halt_forever();
 }
 
+static void user_checks(struct regs *r) {
+    struct process *p = process_current();
+    if (!(r->cs & 3) || !p)
+        return;
+    if (p->stopped)
+        signal_check_stop();
+    if (p->killed)
+        process_exit(-9);
+    signal_deliver_regs(r);
+}
+
+static int needs_attention(struct regs *r) {
+    struct process *p = (r->cs & 3) ? process_current() : 0;
+    return p && (p->stopped || p->killed || (p->sig_pending & ~p->sig_mask));
+}
+
 static void dispatch(struct regs *r) {
     if (r->vector < 32) {
         exception(r);
     } else if (r->vector == VECTOR_APIC_TIMER) {
         sched_tick_cpu(r);
+        user_checks(r);
     } else if (r->vector == VECTOR_WAKE) {
         sched_wake_idle();
+        user_checks(r);
     } else if (r->vector < 48) {
         uint8_t irq = r->vector - 32;
         if (pic_is_spurious(irq))
@@ -133,12 +152,7 @@ static void dispatch(struct regs *r) {
         pic_eoi(irq);
         for (int i = 0; i < IRQ_SHARED && irq_handlers[irq][i]; i++)
             irq_handlers[irq][i](r);
-        if ((r->cs & 3) && process_current() && process_current()->stopped)
-            signal_check_stop();
-        if ((r->cs & 3) && process_current() && process_current()->killed)
-            process_exit(-9);
-        if (r->cs & 3)
-            signal_deliver_regs(r);
+        user_checks(r);
     }
 }
 
@@ -154,7 +168,7 @@ void interrupt_dispatch(struct regs *r) {
         dispatch(r);
         return;
     }
-    if (timer) {
+    if (timer && !needs_attention(r)) {
         if (!giant_trylock()) {
             if (r->vector == 32)
                 pic_eoi(0);
