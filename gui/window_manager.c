@@ -450,10 +450,30 @@ static void close_window(struct window *w) {
     wm_hide(w);
 }
 
+void wm_wheel(int delta) {
+    if (session_locked())
+        return;
+    wm_lock();
+    struct window *w = window_at(mx, my);
+    void (*handler)(struct window *, int) = w ? w->scroll : 0;
+    wm_unlock();
+    if (handler)
+        handler(w, delta);
+}
+
 void wm_mouse_at(uint16_t x, uint16_t y, uint8_t buttons) {
     int tx = (int)((uint32_t)x * (uint32_t)(back.w - 1) / 65535);
     int ty = (int)((uint32_t)y * (uint32_t)(back.h - 1) / 65535);
+    if (tx < 0) tx = 0;
+    if (ty < 0) ty = 0;
+    if (tx >= (int)back.w) tx = (int)back.w - 1;
+    if (ty >= (int)back.h) ty = (int)back.h - 1;
     wm_mouse(tx - mx, ty - my, buttons);
+    wm_lock();
+    mx = tx;
+    my = ty;
+    dirty = 1;
+    wm_unlock();
 }
 
 void wm_mouse(int dx, int dy, uint8_t buttons) {
