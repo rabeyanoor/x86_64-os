@@ -64,6 +64,49 @@ void sha256(const void *data, uint64_t len, uint8_t out[32]) {
     }
 }
 
+void sha256_init(struct sha256_ctx *c) {
+    static const uint32_t start[8] = { 0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+                                       0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19 };
+    __builtin_memcpy(c->h, start, sizeof start);
+    c->len = 0;
+    c->used = 0;
+}
+
+void sha256_update(struct sha256_ctx *c, const void *data, uint64_t len) {
+    const uint8_t *p = data;
+    c->len += len;
+    while (len) {
+        uint64_t take = 64 - c->used < len ? 64 - c->used : len;
+        __builtin_memcpy(c->buf + c->used, p, take);
+        c->used += (uint32_t)take;
+        p += take;
+        len -= take;
+        if (c->used == 64) {
+            block(c->h, c->buf);
+            c->used = 0;
+        }
+    }
+}
+
+void sha256_final(struct sha256_ctx *c, uint8_t out[32]) {
+    uint64_t bits = c->len * 8;
+    uint8_t pad = 0x80;
+    sha256_update(c, &pad, 1);
+    pad = 0;
+    while (c->used != 56)
+        sha256_update(c, &pad, 1);
+    uint8_t length[8];
+    for (int i = 0; i < 8; i++)
+        length[i] = (uint8_t)(bits >> (56 - 8 * i));
+    sha256_update(c, length, 8);
+    for (int i = 0; i < 8; i++) {
+        out[4 * i] = c->h[i] >> 24;
+        out[4 * i + 1] = c->h[i] >> 16;
+        out[4 * i + 2] = c->h[i] >> 8;
+        out[4 * i + 3] = c->h[i];
+    }
+}
+
 void sha256_hex(const uint8_t *in, int n, char *out) {
     static const char digits[] = "0123456789abcdef";
     for (int i = 0; i < n; i++) {
