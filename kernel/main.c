@@ -76,7 +76,7 @@ static void gui_init(void) {
     struct window *help = help_create(cx - 310, 120);
     struct window *viewer = viewer_create(cx - 380, 70);
     struct window *archive = archive_create(cx - 320, 110);
-    struct window *term = term_create(220, 56, 80, 26);
+    struct window *term = term_create(200, 52, 96, 28);
     struct window *hidden[] = { hw, files, tasks, prefs, store, updates, rescue, setup, perf, guard, disks, about, help, viewer,
                                archive };
     for (unsigned i = 0; i < sizeof hidden / sizeof *hidden; i++)
@@ -149,6 +149,11 @@ void kmain(void) {
     serial_init();
     fb_init(lfb);
     console_init(fb_rgb(230, 230, 230), fb_rgb(0x1E, 0x3A, 0x5F));
+    char verbose[8];
+    if (!boot_option("verbose", verbose, sizeof verbose) && !boot_flag_off("gui")) {
+        console_quiet = 1;
+        console_splash();
+    }
     kprintf("=================================\n");
     kprintf("             x86_64-os\n");
     kprintf("=================================\n\n");
@@ -225,7 +230,6 @@ void kmain(void) {
         for (int i = 0; start_app && i < app_count(); i++)
             if (strcmp(app_get(i)->name, start_app) == 0)
                 app_launch(i);
-        console_hook = term_console_putc;
         wm_start();
     } else {
         settings_load();
@@ -236,6 +240,8 @@ void kmain(void) {
 
     boot_ms = uptime_ms();
     kprintf("[OK] Kernel initialized in %lu ms\n\n", boot_ms);
+    if (gui)
+        console_hook = term_console_putc;
     const char *init_argv[] = { "init" };
     if (process_spawn("/bin/init", 1, init_argv) < 0)
         panic("could not start /bin/init");
@@ -244,6 +250,8 @@ void kmain(void) {
         struct input_event ev;
         while (input_pop(&ev)) {
             if (ev.type == INPUT_MOUSE) {
+                if (gui && ev.wheel)
+                    wm_wheel(ev.wheel);
                 if (gui && ev.absolute)
                     wm_mouse_at(ev.x, ev.y, ev.buttons);
                 else if (gui)
@@ -256,6 +264,8 @@ void kmain(void) {
                     wm_key(ev.key);
                 } else if (ev.key < 0x80) {
                     tty_input((char)ev.key);
+                } else {
+                    tty_key(ev.key);
                 }
             }
         }
