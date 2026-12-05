@@ -363,7 +363,7 @@ static int visible_apps(int *out, int max) {
         const struct app *a = app_get(i);
         if (category >= 0 && a->category != category)
             continue;
-        if (!contains(a->name, query) && !contains(app_category_name(a->category), query))
+        if (!contains(a->name, query) && !contains(a->icon, query) && !contains(app_category_name(a->category), query))
             continue;
         out[n++] = i;
     }
@@ -450,12 +450,15 @@ void menu_draw(struct surface *back, int mx, int my) {
 
 static void power(int i) {
     open = 0;
-    if (i == POWER_LOCK)
+    if (i == POWER_LOCK) {
         session_lock();
-    else if (i == POWER_RESTART)
+    } else if (i == POWER_RESTART) {
+        wm_unlock();
         power_reboot();
-    else
+    } else {
+        wm_unlock();
         power_shutdown();
+    }
 }
 
 static void launch(int index) {
