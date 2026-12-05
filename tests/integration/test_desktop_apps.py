@@ -28,13 +28,12 @@ def shell(m, command):
 def run():
     m = Machine()
     try:
-        if not check("login: boot shows the login screen", m.boot(sign_in=False) and "login: greeter ready" in m.log()):
+        if not check("login: the live system signs in without a sign-in screen",
+                     m.boot(sign_in=False) and "session: rabeya100x signed in" in m.log()
+                     and "login: greeter ready" not in m.log()):
             return
-        m.type("typed before sign in")
-        check("login: the empty live password signs in", m.sign_in(), m.log()[-300:])
         out = m.output("echo after sign in")
-        check("login: keys typed on the login screen do not reach the shell",
-              "typed before sign in" not in out and "after sign in" in out, out)
+        check("login: the shell answers right after start", "after sign in" in out, out)
 
         m.type("passwd\n")
         answer(m, r"New password: ", "Lake2026")
