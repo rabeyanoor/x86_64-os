@@ -38,6 +38,11 @@ static uint16_t translate(uint8_t code) {
         case 0x50: return KEY_DOWN;
         case 0x4B: return KEY_LEFT;
         case 0x4D: return KEY_RIGHT;
+        case 0x49: return KEY_PGUP;
+        case 0x51: return KEY_PGDN;
+        case 0x47: return KEY_HOME;
+        case 0x4F: return KEY_END;
+        case 0x53: return KEY_DELETE;
         case 0x1D: return KEY_CTRL;
         case 0x38: return KEY_ALT;
         case 0x37: return KEY_PRINT;
@@ -70,7 +75,14 @@ static uint16_t translate(uint8_t code) {
 
 static void keyboard_irq(struct regs *r) {
     (void)r;
+    uint8_t st = inb(PS2_STATUS);
+    if (!(st & 1))
+        return;
     uint8_t sc = inb(PS2_DATA);
+    if (st & 0x20) {
+        ps2_mouse_byte(sc);
+        return;
+    }
     if (sc == 0xE0) {
         extended = true;
         return;
