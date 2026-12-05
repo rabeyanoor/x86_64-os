@@ -38,14 +38,14 @@ def make_disk(path):
 
 
 class Machine:
-    def __init__(self, disk=None, network=False, hostfwd=None, qmp=False, cdrom=True, disk_bus="virtio", nic="virtio-net-pci", smp=1):
+    def __init__(self, disk=None, network=False, hostfwd=None, qmp=False, cdrom=True, disk_bus="virtio", nic="virtio-net-pci", smp=None):
         self.dir = tempfile.mkdtemp(prefix="x86_64-os-test-")
         self.serial = os.path.join(self.dir, "serial.log")
         self.sock_path = os.path.join(self.dir, "monitor.sock")
         boot = ["-cdrom", ISO, "-boot", "d"] if cdrom else []
         if not cdrom and not any("pflash" in a for a in EXTRA):
             boot += ["-drive", "if=pflash,unit=0,format=raw,file=%s,readonly=on" % OVMF]
-        smp = max(smp, int(os.environ.get("TEST_SMP", "1")))
+        smp = smp or int(os.environ.get("TEST_SMP", "1"))
         args = [QEMU, "-M", "q35", "-m", "512M", "-smp", str(smp), "-display", "none"] + boot + ["-no-reboot",
                 "-serial", "file:" + self.serial,
                 "-monitor", "unix:" + self.sock_path + ",server,nowait"]
@@ -119,7 +119,7 @@ class Machine:
             plain = re.sub(r"\x1b\[[0-9;=?]*[A-Za-z]", "", self.log())
             if "safe mode" in plain.lower():
                 break
-            time.sleep(0.2)
+            self.key("esc", 0.3)
         else:
             return False
         self.mark = len(self.log())
