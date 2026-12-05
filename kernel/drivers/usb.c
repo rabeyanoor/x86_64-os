@@ -104,6 +104,8 @@ int usb_hid_layout(const uint8_t *r, int len, struct hid_layout *out) {
                         struct hid_field *fld = usage == 0x30 ? &out->x : &out->y;
                         *fld = (struct hid_field){ at, (int)size, logical_max };
                         absolute = !(value & 4);
+                    } else if (page == 1 && usage == 0x38 && !out->wheel.size) {
+                        out->wheel = (struct hid_field){ at, (int)size, logical_max };
                     }
                 }
             }
@@ -146,6 +148,11 @@ static int usage_to_key(uint8_t usage, uint8_t mods) {
     case 0x42: return KEY_F9;
     case 0x43: return KEY_F10;
     case 0x46: return KEY_PRINT;
+    case 0x4A: return KEY_HOME;
+    case 0x4B: return KEY_PGUP;
+    case 0x4C: return KEY_DELETE;
+    case 0x4D: return KEY_END;
+    case 0x4E: return KEY_PGDN;
     case 0x4F: return KEY_RIGHT;
     case 0x50: return KEY_LEFT;
     case 0x51: return KEY_DOWN;
@@ -191,6 +198,12 @@ static void tablet_report(struct usb_hid *h, const uint8_t *r, int len) {
                               .buttons = (uint8_t)(l->buttons.size ? bits(r, l->buttons.offset, l->buttons.size > 3 ? 3 : l->buttons.size) : 0),
                               .x = (uint16_t)(x * 65535u / (uint32_t)l->x.max),
                               .y = (uint16_t)(y * 65535u / (uint32_t)l->y.max) };
+    if (l->wheel.size && (l->wheel.offset + l->wheel.size + 7) / 8 <= len) {
+        uint32_t raw = bits(r, l->wheel.offset, l->wheel.size);
+        int32_t value = l->wheel.size < 32 && (raw & (1u << (l->wheel.size - 1))) ? (int32_t)(raw | ~((1u << l->wheel.size) - 1))
+                                                                                  : (int32_t)raw;
+        ev.wheel = (int8_t)(value > 0 ? 1 : value < 0 ? -1 : 0);
+    }
     input_push(&ev);
 }
 
