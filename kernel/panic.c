@@ -8,6 +8,7 @@ uint64_t __stack_chk_guard = 0x595e9fbd94fda766ULL;
 void panic(const char *fmt, ...) {
     cli();
     console_hook = 0;
+    console_quiet = 0;
     kprintf("\n[KERNEL PANIC] ");
     va_list ap;
     va_start(ap, fmt);
