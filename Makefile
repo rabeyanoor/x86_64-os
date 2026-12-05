@@ -27,10 +27,17 @@ NASMFLAGS := -f elf64 -g -F dwarf
 LDFLAGS := -nostdlib -static -no-pie -Wl,--gc-sections -Wl,-z,max-page-size=0x1000 \
            -Wl,-z,noexecstack -Wl,--build-id=none -T linker.ld
 
-QEMUFLAGS := -M q35 -m 1G -serial stdio -no-reboot \
+ifeq ($(shell uname -s),Darwin)
+RUN_VIEW := -display cocoa,zoom-to-fit=on -audiodev coreaudio,id=snd0
+else
+RUN_VIEW := -display gtk,zoom-to-fit=on -audiodev none,id=snd0
+endif
+
+QEMUFLAGS := -M q35,i8042=off -m 1G -smp 4 -serial stdio -no-reboot $(RUN_VIEW) \
              -drive file=$(DISK),if=none,format=raw,id=disk0 -device virtio-blk-pci,drive=disk0 \
              -netdev user,id=net0 -device virtio-net-pci,netdev=net0,romfile= \
-             -device ich9-usb-uhci1,id=uhci -device usb-kbd,bus=uhci.0,port=1 -device usb-tablet,bus=uhci.0,port=2
+             -device qemu-xhci,id=xhci -device usb-kbd,bus=xhci.0 -device usb-tablet,bus=xhci.0 \
+             -device ich9-intel-hda -device hda-output,audiodev=snd0
 
 KSRCS := $(shell find boot kernel gui -name '*.c' -o -name '*.asm') user/libc/sha256.c
 KOBJS := $(patsubst %,build/obj/%.o,$(KSRCS)) build/obj/gen/font.c.o build/obj/gen/icons.c.o build/obj/gen/uifont.c.o
