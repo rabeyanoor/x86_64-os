@@ -32,7 +32,7 @@ struct hid_field {
 
 struct hid_layout {
     int report_id;
-    struct hid_field buttons, x, y;
+    struct hid_field buttons, x, y, wheel;
 };
 
 struct usb_hid {
