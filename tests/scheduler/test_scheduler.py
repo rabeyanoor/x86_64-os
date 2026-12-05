@@ -73,7 +73,7 @@ def fmt(v):
 
 
 def run():
-    m = Machine()
+    m = Machine(smp=1)
     try:
         if not check("scheduler: boot", m.boot()):
             return
