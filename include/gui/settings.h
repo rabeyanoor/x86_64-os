@@ -17,6 +17,7 @@ struct settings {
     char keyboard[16];
     int volume;
     int mute;
+    int autologin;
 };
 
 extern struct settings settings;
