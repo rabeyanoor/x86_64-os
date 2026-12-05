@@ -2,3 +2,4 @@
 *.iso
 /disk.img
 __pycache__/
+/.history/
