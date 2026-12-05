@@ -15,9 +15,7 @@ static void mouse_write(uint8_t v) {
     inb(PS2_DATA);
 }
 
-static void mouse_irq(struct regs *r) {
-    (void)r;
-    uint8_t b = inb(PS2_DATA);
+void ps2_mouse_byte(uint8_t b) {
     if (cycle == 0 && (!(b & 0x08) || b == 0xFA))
         return;
     packet[cycle++] = b;
@@ -38,7 +36,14 @@ static void mouse_irq(struct regs *r) {
     input_push(&ev);
 }
 
+static void mouse_irq(struct regs *r) {
+    (void)r;
+    ps2_mouse_byte(inb(PS2_DATA));
+}
+
 void mouse_init(void) {
+    uint64_t flags = irq_save();
+
     ps2_wait_write();
     outb(PS2_CMD, 0xA8);
 
@@ -54,5 +59,9 @@ void mouse_init(void) {
 
     mouse_write(0xF6);
     mouse_write(0xF4);
+    for (int i = 0; i < 8 && (inb(PS2_STATUS) & 1); i++)
+        inb(PS2_DATA);
+
     irq_register(12, mouse_irq);
+    irq_restore(flags);
 }
