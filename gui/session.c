@@ -143,6 +143,8 @@ static void say(const char *line) {
     serial_write("\n");
 }
 
+static void sign_in(int automatic);
+
 void session_init(void) {
     load_users();
     if (user_count == 0) {
@@ -153,6 +155,14 @@ void session_init(void) {
         user_count = 1;
     }
     current = users[0];
+    for (int i = 0; i < user_count; i++)
+        if (users[i].uid != UID_ROOT && (settings.autologin || password_ok(users[i].name, ""))) {
+            chosen = i;
+            typed_len = 0;
+            typed[0] = 0;
+            sign_in(1);
+            return;
+        }
     session_lock();
 }
 
@@ -186,12 +196,12 @@ const char *session_home(void) {
     return current.home;
 }
 
-static void sign_in(void) {
+static void sign_in(int automatic) {
     if (uptime_ms() < blocked_until)
         return;
     struct account *a = &users[chosen];
     char line[96];
-    if (password_ok(a->name, typed)) {
+    if (automatic || password_ok(a->name, typed)) {
         current = *a;
         locked = 0;
         failures = 0;
@@ -216,7 +226,7 @@ static void sign_in(void) {
 
 void login_key(int key) {
     if (key == '\n' || key == '\r') {
-        sign_in();
+        sign_in(0);
     } else if (key == '\b') {
         if (typed_len > 0)
             typed[--typed_len] = 0;
@@ -305,7 +315,7 @@ void login_click(struct surface *s, int x, int y) {
     int cx = card_x(s), cy = card_y(s), fx = (s->w - FIELD_W) / 2;
     int bx = s->w / 2 - 150;
     if (inside(x, y, fx, BUTTON_Y, FIELD_W, 36))
-        sign_in();
+        sign_in(0);
     else if (user_count > 1 && inside(x, y, cx + 20, cy + 186, 30, 30))
         login_key(0x102);
     else if (user_count > 1 && inside(x, y, cx + CARD_W - 48, cy + 186, 30, 30))
