@@ -137,6 +137,8 @@ static void help(void) {
     puts("  meminfo     Show memory usage");
     puts("  sysinfo     Show system information");
     puts("  cores       Show CPU cores; cores bench runs work on all of them");
+    puts("  wget        Download into a file: wget https://example.com/file.txt");
+    puts("  curl        Print a web address: curl https://example.com/");
     puts("  play        Play sound: play <file.wav>, play --tone 440 500");
     puts("  schedinfo   Show scheduler information");
     puts("  sched       Change scheduling policy: sched mlfq");
@@ -159,6 +161,7 @@ static void help(void) {
     puts("  exit        Leave the shell (init starts a new one)");
     puts("  wc grep head  Count, search and cut text");
     puts("\nCtrl+C interrupts and Ctrl+Z stops the foreground job.");
+    puts("Up/Down recall commands, Tab completes names, PgUp/PgDn scroll back.");
     puts("\nPipes and redirection: ls | grep txt, echo hi > file, echo more >> file, wc < file");
     puts("\nStatic Linux x86_64 programs run directly: /disk/busybox ls -l");
     puts("\nTests and tools: memtest, schedtest, schedsim, sectest, bench, forktest,");
@@ -202,7 +205,8 @@ static void prompt(void) {
         snprintf(rel, sizeof rel, "~%s", cwd + n);
         shown = rel;
     }
-    printf("%s@%s:%s%c ", pw.name, host, shown, uid == 0 ? '#' : '$');
+    printf("\x1b[1;%dm%s@%s\x1b[0m:\x1b[1;34m%s\x1b[0m%c ", uid == 0 ? 31 : 32, pw.name, host, shown,
+           uid == 0 ? '#' : '$');
 }
 
 static const char *home_dir(void) {
