@@ -279,8 +279,10 @@ static void draw_users(struct surface *s, int x, int y, int w) {
     ksnprintf(line, sizeof line, "uid %u, home %s", session_uid(), session_home());
     gfx_text(s, x + 84, y + 50, line, UI_DIM);
     ui_button(s, x, y + 110, 130, 30, "Lock screen", 1);
-    gfx_text(s, x, y + 160, "Add users with useradd, change passwords with", UI_DIM);
-    gfx_text(s, x, y + 178, "passwd in the Terminal.", UI_DIM);
+    toggle_row(s, x, y + 156, w, "Sign in automatically", "Skip the sign-in screen when the computer starts",
+               settings.autologin);
+    gfx_text(s, x, y + 230, "Add users with useradd, change passwords with", UI_DIM);
+    gfx_text(s, x, y + 248, "passwd in the Terminal.", UI_DIM);
 }
 
 static void draw_about(struct surface *s, int x, int y, int w) {
@@ -359,10 +361,14 @@ static void settings_click(struct window *w, int x, int y) {
     } else if (page == PAGE_POWER) {
         if (ui_hit(px, py, 0, 90, 150, 34))
             session_lock();
-        if (ui_hit(px, py, 166, 90, 150, 34))
+        if (ui_hit(px, py, 166, 90, 150, 34)) {
+            wm_unlock();
             power_reboot();
-        if (ui_hit(px, py, 332, 90, 150, 34))
+        }
+        if (ui_hit(px, py, 332, 90, 150, 34)) {
+            wm_unlock();
             power_shutdown();
+        }
     } else if (page == PAGE_SOUND && sound()->present) {
         if (ui_hit(px, py, 16, 138, 30, 26)) {
             settings.volume = settings.volume >= 10 ? settings.volume - 10 : 0;
@@ -423,6 +429,11 @@ static void settings_click(struct window *w, int x, int y) {
     } else if (page == PAGE_USERS) {
         if (ui_hit(px, py, 0, 110, 130, 30))
             session_lock();
+        if (toggle_hit(px, py, 156, pw)) {
+            settings.autologin = !settings.autologin;
+            notify(settings_save() == 0 ? (settings.autologin ? "Automatic sign-in is on" : "Automatic sign-in is off")
+                                        : "Could not save settings");
+        }
     }
     if (ui_hit(x, y, w->w - 110, w->h - 46, 90, 30) && savable())
         notify(settings_save() == 0 ? "Settings saved to /etc/config" : "Could not save settings");
