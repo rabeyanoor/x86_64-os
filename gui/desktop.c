@@ -1,4 +1,5 @@
 #include <gui/desktop.h>
+#include <arch/smp.h>
 #include <gui/launcher.h>
 #include <gui/icons.h>
 #include <gui/settings.h>
@@ -234,13 +235,14 @@ static int cpu_percent;
 static uint64_t last_total, last_idle;
 
 static void sample_cpu(void) {
-    struct sched_stats st;
-    sched_get_stats(&st);
-    uint64_t dt = st.total_ticks - last_total, di = st.idle_ticks - last_idle;
-    if (dt >= 200) {
+    uint64_t busy, idle;
+    cpu_totals(&busy, &idle);
+    uint64_t total = busy + idle;
+    uint64_t dt = total - last_total, di = idle - last_idle;
+    if (dt >= 200 * (uint64_t)cpu_online_count()) {
         cpu_percent = (int)(100 - di * 100 / dt);
-        last_total = st.total_ticks;
-        last_idle = st.idle_ticks;
+        last_total = total;
+        last_idle = idle;
     }
 }
 
